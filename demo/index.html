@@ -134,8 +134,26 @@
           <h2><span class="step">4</span> TAPE</h2>
           <p class="hint">both makers open the match → the fill decrypts for the pair only — nobody else, ever</p>
           <div id="tapeList" class="tape">
-            <div class="tape-empty">no matches yet — pair two quotes in step 2</div>
+            <div class="tape-empty">no matches yet — pick two quotes in step 3</div>
           </div>
+        </section>
+
+        <!-- 5. AGENT RELAY (signed mandate) -->
+        <section class="panel" id="agentPanel">
+          <h2><span class="step">5</span> AGENT RELAY</h2>
+          <p class="hint">hand an agent the right to relay a sealed quote — never the right to invent one</p>
+          <div class="field">
+            <span>AGENT ADDRESS (relays this mandate)</span>
+            <div class="agent-row">
+              <input id="agentInput" type="text" spellcheck="false" aria-label="Agent address" placeholder="0x… agent wallet (or your own, to relay yourself)" />
+              <button id="agentMineBtn" class="btn btn-ghost" disabled>USE MY ADDRESS</button>
+            </div>
+          </div>
+          <div class="agent-row">
+            <button id="mandateBtn" class="btn btn-accent" disabled>SIGN MANDATE (maker)</button>
+            <button id="relayBtn" class="btn" disabled>RELAY QUOTE (agent)</button>
+          </div>
+          <p class="fineprint" id="agentState">the maker signs EIP-712 over the exact handles — one mandate, one quote; the agent can relay it, never change it</p>
         </section>
 
         <!-- OBSERVER -->

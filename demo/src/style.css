@@ -409,6 +409,25 @@ td.mono-strong {
   flex-wrap: wrap;
 }
 
+.agent-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.agent-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-row .btn {
+  white-space: nowrap;
+}
+
+#agentPanel .agent-row + .agent-row {
+  margin-top: 10px;
+}
+
 .btn.picked {
   border-color: var(--accent);
   color: var(--accent);

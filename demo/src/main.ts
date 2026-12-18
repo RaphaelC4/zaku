@@ -1,7 +1,8 @@
 // ZAKU demo — one flow: connect → seal (encrypted in browser) → match on
 // ciphertext → BOTH makers open the match (consent-to-open) → tape reveals
 // the fill to the pair only → observer view proves the public surface has
-// zero prices.
+// zero prices. Step 5 is optional: the agent relay — the maker signs an
+// EIP-712 mandate over sealed handles, a second wallet relays it on-chain.
 
 import "./style.css";
 import { connect, type Session } from "./chain";
@@ -10,6 +11,8 @@ import {
   ZERO_ADDRESS,
   isDeployed,
   sealQuote,
+  signMandate,
+  relayMandate,
   runMatch,
   openMatch,
   hasRevealed,
@@ -27,6 +30,7 @@ import {
   type QuoteRow,
   type MatchRow,
   type FillReveal,
+  type MandateBundle,
 } from "./zaku";
 
 const BUILD_ACCOUNT = "0x444aD85b5388fb5DF7fa0518d83b579fc7f162d9";
@@ -56,6 +60,12 @@ const matchA = $<HTMLInputElement>("#matchA");
 const matchB = $<HTMLInputElement>("#matchB");
 const matchBtn = $<HTMLButtonElement>("#matchBtn");
 
+const agentInput = $<HTMLInputElement>("#agentInput");
+const agentMineBtn = $<HTMLButtonElement>("#agentMineBtn");
+const mandateBtn = $<HTMLButtonElement>("#mandateBtn");
+const relayBtn = $<HTMLButtonElement>("#relayBtn");
+const agentState = $("#agentState");
+
 const quoteList = $("#quoteList");
 const tapeList = $("#tapeList");
 const observerData = $("#observerData");
@@ -75,6 +85,23 @@ const opens = new Map<number, [boolean, boolean]>();
 // tape picker: first quote picked, waiting for the second
 let pickId: number | null = null;
 let refreshing = false;
+
+// signed mandate waiting to be relayed — persisted so it survives the
+// wallet-switch reload between the maker signing and the agent relaying
+const MANDATE_KEY = "zaku.mandate";
+
+function loadMandate(): MandateBundle | null {
+  try {
+    const raw = localStorage.getItem(MANDATE_KEY);
+    return raw ? (JSON.parse(raw) as MandateBundle) : null;
+  } catch {
+    return null;
+  }
+}
+
+let mandate: MandateBundle | null = loadMandate();
+
+const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 
 // --- utils ------------------------------------------------------------------
 
@@ -169,6 +196,39 @@ function updateButtons(): void {
   sealBtn.disabled = !ready;
   matchBtn.disabled = !ready;
   observerBtn.disabled = !(session !== null && matches.length > 0);
+  updateAgentState();
+}
+
+/** Agent panel: mandate ready? connected wallet the right one? expired? */
+function updateAgentState(): void {
+  const ready = session !== null && isDeployed;
+  const agentOk = ADDR_RE.test(agentInput.value.trim());
+  mandateBtn.disabled = !(ready && agentOk);
+  agentMineBtn.disabled = session === null;
+
+  if (!mandate) {
+    relayBtn.disabled = true;
+    agentState.textContent =
+      "the maker signs EIP-712 over the exact handles — one mandate, one quote; the agent can relay it, never change it";
+    return;
+  }
+  const expired = Date.now() / 1000 > Number(mandate.expiry);
+  if (!session) {
+    relayBtn.disabled = true;
+    agentState.textContent = `mandate ready — maker ${short(mandate.maker)} → agent ${short(
+      mandate.agent,
+    )} · connect the agent wallet to relay (it survives the reload)`;
+    return;
+  }
+  const isAgent = session.account.toLowerCase() === mandate.agent.toLowerCase();
+  relayBtn.disabled = !isAgent || expired;
+  if (!isAgent) {
+    agentState.textContent = `switch to the agent wallet ${short(mandate.agent)} to relay — the mandate is saved across the reload`;
+  } else if (expired) {
+    agentState.textContent = "mandate expired — switch back to the maker and sign a fresh one";
+  } else {
+    agentState.textContent = `connected as the agent — RELAY QUOTE publishes the maker's sealed terms, byte-for-byte`;
+  }
 }
 
 // --- rendering --------------------------------------------------------------
@@ -373,6 +433,61 @@ async function onSeal(): Promise<void> {
   }
 }
 
+/**
+ * Maker: encrypt the step-1 terms bound to the agent's address and sign
+ * the EIP-712 QuoteMandate over the exact handles. Nothing hits the chain
+ * yet — the bundle waits in localStorage for the agent to relay it.
+ */
+async function onSignMandate(): Promise<void> {
+  if (!session) return;
+  try {
+    const agent = agentInput.value.trim() as `0x${string}`;
+    if (!ADDR_RE.test(agent)) throw new Error("agent: enter a 0x… address (yours, to relay yourself)");
+    const rate = toScaled6(rateInput.value, "rate");
+    const size = toScaled6(sizeInput.value, "size");
+    const ttl = Number(ttlSelect.value);
+
+    log("encrypting terms bound to the agent's address…");
+    const bundle = await signMandate(session, agent, side, rate, size, ttl);
+    mandate = bundle;
+    localStorage.setItem(MANDATE_KEY, JSON.stringify(bundle));
+    log(`mandate signed (EIP-712) — ${side} ${fmtSize(size)} USDT @ ${fmtRate(rate)} bound to agent ${short(agent)}`, "ok");
+    log("the agent can relay this exact quote — and nothing else. switch wallets to relay", "ok");
+    updateAgentState();
+  } catch (e) {
+    log(`mandate failed: ${errText(e)}`, "err");
+  }
+}
+
+/** Agent: publish the maker's signed quote as submitQuoteFor. */
+async function onRelay(): Promise<void> {
+  if (!session || !mandate) return;
+  const m = mandate;
+  try {
+    if (session.account.toLowerCase() !== m.agent.toLowerCase()) {
+      throw new Error(`connect as the agent ${m.agent}`);
+    }
+    if (Date.now() / 1000 > Number(m.expiry)) throw new Error("mandate expired — sign again as maker");
+    log(`relaying as agent — submitQuoteFor(maker ${short(m.maker)})…`);
+    const tx = await relayMandate(session, m);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`quote relayed — QuoteSubmittedFor: maker ${short(m.maker)} · agent ${short(session.account)} · tx ${short(tx)}`, "ok");
+    mandate = null;
+    localStorage.removeItem(MANDATE_KEY);
+    await refresh();
+    // record the relayed quote's side for the local tape (same approach as seal)
+    for (const q of quotes) {
+      if (q.maker.toLowerCase() === m.maker.toLowerCase() && sideOf(q.id) === undefined) {
+        rememberSide(q.id, m.sideKind);
+      }
+    }
+    renderAll();
+    updateAgentState();
+  } catch (e) {
+    log(`relay failed: ${errText(e)}`, "err");
+  }
+}
+
 async function onMatch(): Promise<void> {
   if (!session) return;
   try {
@@ -554,6 +669,17 @@ function init(): void {
   sealBtn.addEventListener("click", onSeal);
   matchBtn.addEventListener("click", onMatch);
   observerBtn.addEventListener("click", onObserverAttempt);
+  mandateBtn.addEventListener("click", onSignMandate);
+  relayBtn.addEventListener("click", onRelay);
+  agentInput.addEventListener("input", updateAgentState);
+  agentMineBtn.addEventListener("click", () => {
+    if (!session) return;
+    agentInput.value = session.account;
+    updateAgentState();
+  });
+
+  // a pending mandate implies its agent — keep the field in sync after reload
+  if (mandate && !agentInput.value.trim()) agentInput.value = mandate.agent;
 
   updateButtons();
   window.setInterval(() => void refresh(), 6000);

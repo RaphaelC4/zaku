@@ -49,6 +49,8 @@ maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
 
 A trader can hand an agent — a bot, an assistant, an automation — the right
 to *relay* a sealed quote, without ever handing it the right to invent one.
+Live in the demo as **step 5 (AGENT RELAY)**: sign the mandate, switch
+wallets, relay.
 
 **How it works.** Before the agent acts, the maker's wallet encrypts the
 terms and signs an EIP-712 message over the *exact* values:
@@ -159,6 +161,9 @@ match** (both makers consent; nothing decrypts until the second one) →
 amount never appears in calldata) → **observer view** shows exactly what
 everyone else sees: addresses, timing, handles — and an
 `ATTEMPT PUBLIC DECRYPT` button that is *supposed* to fail.
+Optional **step 5 — agent relay**: the maker signs an EIP-712 mandate over
+the sealed handles, then a second wallet relays it on-chain as
+`submitQuoteFor` (the demo's "USE MY ADDRESS" lets one wallet do both).
 
 ## Scope (honest)
 

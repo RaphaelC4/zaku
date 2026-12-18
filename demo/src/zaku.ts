@@ -32,6 +32,21 @@ export const ZAKU_ABI = [
   },
   {
     type: "function",
+    name: "submitQuoteFor",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "maker", type: "address" },
+      { name: "side", type: "bytes32" },
+      { name: "price", type: "bytes32" },
+      { name: "size", type: "bytes32" },
+      { name: "inputProof", type: "bytes" },
+      { name: "expiry", type: "uint64" },
+      { name: "mandate", type: "bytes" },
+    ],
+    outputs: [{ name: "quoteId", type: "uint256" }],
+  },
+  {
+    type: "function",
     name: "cancelQuote",
     stateMutability: "nonpayable",
     inputs: [{ name: "quoteId", type: "uint256" }],
@@ -104,6 +119,17 @@ export const ZAKU_ABI = [
       { name: "fillPrice", type: "bytes32" },
       { name: "fillSize", type: "bytes32" },
     ],
+  },
+  {
+    type: "event",
+    name: "QuoteSubmittedFor",
+    inputs: [
+      { name: "quoteId", type: "uint256", indexed: true },
+      { name: "maker", type: "address", indexed: true },
+      { name: "agent", type: "address", indexed: true },
+      { name: "expiry", type: "uint64", indexed: false },
+    ],
+    anonymous: false,
   },
   {
     type: "event",
@@ -237,6 +263,102 @@ export async function sealQuote(
     abi: ZAKU_ABI,
     functionName: "submitQuote",
     args: [encryptedValues[0]!, encryptedValues[1]!, encryptedValues[2]!, inputProof, expiry],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/**
+ * A signed mandate: everything the agent needs to relay the maker's quote.
+ * All fields are public-by-design (handles, proof and signature all end up
+ * on-chain) — persisted only so the bundle survives the wallet-switch
+ * reload between the maker signing and the agent relaying.
+ */
+export interface MandateBundle {
+  maker: `0x${string}`;
+  agent: `0x${string}`;
+  sideKind: "BUY" | "SELL";
+  side: `0x${string}`;
+  price: `0x${string}`;
+  size: `0x${string}`;
+  inputProof: `0x${string}`;
+  /** unix seconds as a decimal string (JSON-safe) */
+  expiry: string;
+  mandate: `0x${string}`;
+}
+
+/**
+ * Maker path: encrypt the terms bound to the AGENT's address (the input
+ * proof verifies against msg.sender, so only that agent can relay it),
+ * then sign the EIP-712 QuoteMandate over the exact handles + expiry.
+ * The agent can relay this quote byte-for-byte — and nothing else.
+ */
+export async function signMandate(
+  session: Session,
+  agent: `0x${string}`,
+  side: "BUY" | "SELL",
+  rateScaled: bigint,
+  sizeScaled: bigint,
+  ttlSeconds: number,
+): Promise<MandateBundle> {
+  const { encryptedValues, inputProof } = await session.sdk.encrypt({
+    values: [
+      { value: side === "BUY", type: "ebool" },
+      { value: rateScaled, type: "euint64" },
+      { value: sizeScaled, type: "euint64" },
+    ],
+    contractAddress: ZAKU_ADDRESS,
+    userAddress: agent,
+  });
+
+  const expiry = BigInt(Math.floor(Date.now() / 1000) + ttlSeconds);
+  const sideHandle = encryptedValues[0] as `0x${string}`;
+  const priceHandle = encryptedValues[1] as `0x${string}`;
+  const sizeHandle = encryptedValues[2] as `0x${string}`;
+
+  const mandate = await session.walletClient.signTypedData({
+    account: session.account,
+    domain: { name: "Zaku", version: "1", chainId: 97, verifyingContract: ZAKU_ADDRESS },
+    types: {
+      QuoteMandate: [
+        { name: "maker", type: "address" },
+        { name: "side", type: "bytes32" },
+        { name: "price", type: "bytes32" },
+        { name: "size", type: "bytes32" },
+        { name: "expiry", type: "uint64" },
+      ],
+    },
+    primaryType: "QuoteMandate",
+    message: {
+      maker: session.account,
+      side: sideHandle,
+      price: priceHandle,
+      size: sizeHandle,
+      expiry,
+    },
+  });
+
+  return {
+    maker: session.account,
+    agent,
+    sideKind: side,
+    side: sideHandle,
+    price: priceHandle,
+    size: sizeHandle,
+    inputProof: inputProof as `0x${string}`,
+    expiry: expiry.toString(),
+    mandate,
+  };
+}
+
+/** Agent path: publish the maker's signed quote. Reverts unless the
+ *  connected wallet IS the bound agent and the mandate is intact. */
+export async function relayMandate(session: Session, m: MandateBundle): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "submitQuoteFor",
+    args: [m.maker, m.side, m.price, m.size, m.inputProof, BigInt(m.expiry), m.mandate],
     account: session.account,
     chain: session.walletClient.chain,
   });

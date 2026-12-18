@@ -61,7 +61,7 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 
 ## User experience
 
-**Evidence:** `demo/` — one screen, four numbered steps.
+**Evidence:** `demo/` — one screen, five numbered steps (step 5 optional).
 
 Connect wallet (chain-97 auto-switch) → seal a quote (encryption is
 invisible: "encrypting in your browser…" → wallet confirm) → pick two
@@ -83,8 +83,9 @@ step in plain language.
   BSC *mainnet* FHEVM stack exists (`bnb_smart_chain`), so the same code
   deploys there with a config/chain switch and no contract changes.
   No mainnet deployment is attempted (hackathon rule).
-- Known gaps stated openly: demo settlement wiring is done; remaining
-  gaps are the agent-mandate **UI** (contract + tests shipped, §7) and no
+- Known gaps stated openly: demo settlement wiring is done; the
+  agent-mandate **UI** shipped (step 5 in the demo: maker signs an
+  EIP-712 mandate, agent wallet relays via `submitQuoteFor`); no
   admin/upgrade (deliberate for a demo pool).
 
 ## Submission checklist → status
