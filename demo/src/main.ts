@@ -1,6 +1,7 @@
 // ZAKU demo — one flow: connect → seal (encrypted in browser) → match on
-// ciphertext → tape reveals the fill to counterparties only → observer view
-// proves the public surface has zero prices.
+// ciphertext → BOTH makers open the match (consent-to-open) → tape reveals
+// the fill to the pair only → observer view proves the public surface has
+// zero prices.
 
 import "./style.css";
 import { connect, type Session } from "./chain";
@@ -10,6 +11,8 @@ import {
   isDeployed,
   sealQuote,
   runMatch,
+  openMatch,
+  hasRevealed,
   cancelQuote,
   readQuote,
   readMatch,
@@ -67,6 +70,10 @@ let side: "BUY" | "SELL" = "BUY";
 let quotes: QuoteRow[] = [];
 let matches: MatchRow[] = [];
 const reveals = new Map<number, FillReveal>();
+// consent-to-open state per match: [maker-of-quoteA opened, maker-of-quoteB opened]
+const opens = new Map<number, [boolean, boolean]>();
+// tape picker: first quote picked, waiting for the second
+let pickId: number | null = null;
 let refreshing = false;
 
 // --- utils ------------------------------------------------------------------
@@ -177,17 +184,24 @@ function renderQuotes(): void {
       const mine = isParty(q);
       const state = q.active
         ? `<span class="state-active">SEALED</span>`
-        : `<span class="state-consumed">CONSUMED</span>`;
-      const cancelCell =
-        q.active && mine ? `<button class="btn btn-ghost" data-cancel="${q.id}">CANCEL</button>` : "";
+        : `<span class="state-consumed">CANCELLED</span>`;
+      const actions: string[] = [];
+      if (q.active) {
+        actions.push(
+          `<button class="btn btn-ghost${pickId === q.id ? " picked" : ""}" data-pick="${q.id}">${
+            pickId === q.id ? "PICKED ✓" : "MATCH"
+          }</button>`,
+        );
+      }
+      if (q.active && mine) actions.push(`<button class="btn btn-ghost" data-cancel="${q.id}">CANCEL</button>`);
       const makerLabel = mine ? `<span class="mine">${short(q.maker)}</span>` : short(q.maker);
       return `<tr>
         <td class="mono-strong">#${q.id}</td>
         <td>${makerLabel}</td>
         <td>${fmtExpiry(q.expiry)}</td>
-        <td class="handle"><b>side</b> ${short(q.side, 4)} · <b>price</b> ${short(q.price, 4)} · <b>size</b> ${short(q.size, 4)}</td>
+        <td class="handle"><b>side</b> ${short(q.side, 4)} · <b>price</b> ${short(q.price, 4)} · <b>size</b> ${short(q.remaining, 4)}</td>
         <td>${state}</td>
-        <td>${cancelCell}</td>
+        <td class="row-actions">${actions.join(" ")}</td>
       </tr>`;
     })
     .join("");
@@ -195,11 +209,14 @@ function renderQuotes(): void {
   quoteList.querySelectorAll<HTMLButtonElement>("[data-cancel]").forEach((btn) => {
     btn.addEventListener("click", () => onCancel(Number(btn.dataset.cancel)));
   });
+  quoteList.querySelectorAll<HTMLButtonElement>("[data-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => onPick(Number(btn.dataset.pick)));
+  });
 }
 
 function renderTape(): void {
   if (matches.length === 0) {
-    tapeList.innerHTML = `<div class="tape-empty">no matches yet — pair two quotes in step 2</div>`;
+    tapeList.innerHTML = `<div class="tape-empty">no matches yet — pick two quotes in step 3</div>`;
     return;
   }
 
@@ -209,25 +226,37 @@ function renderTape(): void {
       const qb = quotes.find((q) => q.id === m.quoteB);
       const party = isParty(qa) || isParty(qb);
       const rev = reveals.get(m.id);
+      const [openA, openB] = opens.get(m.id) ?? [false, false];
+      const bothOpen = openA && openB;
+      // which consent flag is mine (SelfMatch guarantees I'm on one side only)
+      const mineOpen = party ? (isParty(qa) ? openA : openB) : false;
+      const pair = `MATCH #${m.id} · Q#${m.quoteA} × Q#${m.quoteB}`;
 
       let main: string;
       let cls = "tape-row";
-      if (!rev) {
-        main = `<span class="tape-main">MATCH #${m.id} · Q#${m.quoteA} × Q#${m.quoteB} — <span class="tape-void">verdict sealed</span></span>`;
-      } else if (rev.matched) {
+      if (rev) {
+        if (rev.matched) {
+          cls += " filled";
+          main = `<span class="tape-main"><span class="tape-fill">FILLED @ ${fmtRate(rev.fillPrice)}</span> · ${fmtSize(rev.fillSize)} USDT</span>`;
+        } else {
+          cls += " void";
+          main = `<span class="tape-main"><span class="tape-void">NO FILL — quotes did not cross</span></span>`;
+        }
+      } else if (bothOpen) {
         cls += " filled";
-        main = `<span class="tape-main"><span class="tape-fill">FILLED @ ${fmtRate(rev.fillPrice)}</span> · ${fmtSize(rev.fillSize)} USDT</span>`;
+        main = `<span class="tape-main">${pair} — <span class="tape-open">opened by both — ready to reveal</span></span>`;
+      } else if (mineOpen) {
+        main = `<span class="tape-main">${pair} — <span class="tape-wait">open requested — waiting for counterparty's consent</span></span>`;
+      } else if (party) {
+        main = `<span class="tape-main">${pair} — <span class="tape-void">verdict sealed — you must open to decrypt</span></span>`;
       } else {
-        cls += " void";
-        main = `<span class="tape-main"><span class="tape-void">NO FILL — quotes did not cross</span></span>`;
+        main = `<span class="tape-main">${pair} — <span class="tape-void">verdict sealed</span></span>`;
       }
 
       const sub = `<span class="tape-sub">Q#${m.quoteA} ${qa ? short(qa.maker) : "?"} · Q#${m.quoteB} ${qb ? short(qb.maker) : "?"}${party ? " · you are a party" : ""}</span>`;
 
       let action: string;
-      if (!rev) {
-        action = `<button class="btn btn-ghost" data-reveal="${m.id}">REVEAL FILL${party ? "" : " (you're not a party)"}</button>`;
-      } else if (rev.matched) {
+      if (rev) {
         const myQuote = isParty(qa) ? qa : isParty(qb) ? qb : undefined;
         const seller = !!myQuote && sideOf(myQuote.id) === "SELL";
         if (seller && isSettled(m.id)) {
@@ -237,6 +266,10 @@ function renderTape(): void {
         } else {
           action = "";
         }
+      } else if (bothOpen) {
+        action = `<button class="btn btn-ghost" data-reveal="${m.id}">REVEAL FILL${party ? "" : " (you're not a party)"}</button>`;
+      } else if (party && !mineOpen) {
+        action = `<button class="btn btn-ghost" data-open="${m.id}">OPEN MATCH</button>`;
       } else {
         action = "";
       }
@@ -245,6 +278,9 @@ function renderTape(): void {
     })
     .join("");
 
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-open]").forEach((btn) => {
+    btn.addEventListener("click", () => onOpen(Number(btn.dataset.open)));
+  });
   tapeList.querySelectorAll<HTMLButtonElement>("[data-reveal]").forEach((btn) => {
     btn.addEventListener("click", () => onReveal(Number(btn.dataset.reveal)));
   });
@@ -266,18 +302,20 @@ function renderObserver(): void {
     lines.push(`  expiry  ${fmtExpiry(q.expiry)}   active: ${q.active}`);
     lines.push(`  side    ${q.side}   ← bytes32 ciphertext`);
     lines.push(`  price   ${q.price}   ← bytes32 ciphertext`);
-    lines.push(`  size    ${q.size}   ← bytes32 ciphertext`);
+    lines.push(`  size    ${q.remaining}   ← bytes32 ciphertext`);
     lines.push("");
   }
   for (const m of matches) {
+    const [openA, openB] = opens.get(m.id) ?? [false, false];
     lines.push(`MATCH #${m.id}`);
-    lines.push(`  pair    Q#${m.quoteA} × Q#${m.quoteB}   ← "a match happened" is public`);
-    lines.push(`  verdict ${m.matched}   ← ciphertext, ACL'd to 2 makers`);
-    lines.push(`  fill    ${m.fillPrice} / ${m.fillSize}   ← ciphertext, ACL'd to 2 makers`);
+    lines.push(`  pair    Q#${m.quoteA} × Q#${m.quoteB}   ← "a match was attempted" is public`);
+    lines.push(`  open    A:${openA} · B:${openB}   ← public consent flags (who asked to open)`);
+    lines.push(`  verdict ${m.matched}   ← ciphertext, granted to the 2 makers only after BOTH open`);
+    lines.push(`  fill    ${m.fillPrice} / ${m.fillSize}   ← ciphertext, granted to the 2 makers only after BOTH open`);
     lines.push("");
   }
-  lines.push("public: addresses · timing · handles · events");
-  lines.push("never public: side · price · size · verdict · fill");
+  lines.push("public: addresses · timing · handles · events · open-consent flags");
+  lines.push("never public (until both open): side · price · size · verdict · fill");
 
   observerData.textContent = lines.join("\n");
 }
@@ -344,7 +382,8 @@ async function onMatch(): Promise<void> {
     log(`matching Q#${a} × Q#${b} on ciphertext…`);
     const tx = await runMatch(session, a, b);
     await session.publicClient.waitForTransactionReceipt({ hash: tx });
-    log(`match executed — tx ${short(tx)} · verdict encrypted, granted to the 2 makers only`, "ok");
+    log(`match attempt recorded — tx ${short(tx)} · nothing decrypts until BOTH makers open it`, "ok");
+    pickId = null;
     await refresh();
   } catch (e) {
     log(`match failed: ${errText(e)}`, "err");
@@ -360,6 +399,41 @@ async function onCancel(id: number): Promise<void> {
     await refresh();
   } catch (e) {
     log(`cancel failed: ${errText(e)}`, "err");
+  }
+}
+
+/** Tape picker: first click arms a quote, second click requests the match. */
+async function onPick(id: number): Promise<void> {
+  if (!session) return;
+  if (pickId === null || pickId === id) {
+    pickId = pickId === id ? null : id;
+    if (pickId !== null) log(`picked Q#${id} — pick a second quote to request the match`);
+    renderQuotes();
+    return;
+  }
+  const a = Math.min(pickId, id);
+  const b = Math.max(pickId, id);
+  matchA.value = String(a);
+  matchB.value = String(b);
+  pickId = null;
+  await onMatch();
+}
+
+/**
+ * Consent-to-open: this maker asks to open the match. First caller only
+ * records intent (public); when the counterparty opens too, the contract
+ * grants the pair the verdict + fill.
+ */
+async function onOpen(id: number): Promise<void> {
+  if (!session) return;
+  try {
+    log(`opening match #${id} — on-chain consent to decrypt (counterparty must open too)…`);
+    const tx = await openMatch(session, id);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log("open requested — still sealed until the counterparty opens as well", "ok");
+    await refresh();
+  } catch (e) {
+    log(`open failed: ${errText(e)}`, "err");
   }
 }
 
@@ -442,8 +516,22 @@ async function refresh(): Promise<void> {
     for (let i = 0; i < nQ; i++) nextQuotes.push(await readQuote(session, i));
     const nextMatches: MatchRow[] = [];
     for (let i = 0; i < nM; i++) nextMatches.push(await readMatch(session, i));
+    // public consent flags: has each maker asked to open this match?
+    const nextOpens = new Map<number, [boolean, boolean]>();
+    for (const m of nextMatches) {
+      const qa = nextQuotes.find((q) => q.id === m.quoteA);
+      const qb = nextQuotes.find((q) => q.id === m.quoteB);
+      if (!qa || !qb) continue;
+      const [a, b] = await Promise.all([
+        hasRevealed(session, m.id, qa.maker),
+        hasRevealed(session, m.id, qb.maker),
+      ]);
+      nextOpens.set(m.id, [a, b]);
+    }
     quotes = nextQuotes;
     matches = nextMatches;
+    opens.clear();
+    for (const [k, v] of nextOpens) opens.set(k, v);
     renderAll();
   } catch (e) {
     log(`refresh failed: ${errText(e)}`, "err");

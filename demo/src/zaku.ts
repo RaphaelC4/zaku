@@ -1,6 +1,7 @@
-// ZakuPool contract bindings: ABI, address, and the four operations the
-// demo performs (seal, match, read, reveal) plus the observer's failed
-// public-decryption attempt.
+// ZakuPool contract bindings: ABI, address, and the operations the demo
+// performs (seal, match, open, read, reveal) plus the observer's failed
+// public-decryption attempt. v2 consent-to-open: a match decrypts nothing
+// until BOTH makers call reveal().
 
 import type { Session } from "./chain";
 
@@ -48,6 +49,23 @@ export const ZAKU_ABI = [
   },
   {
     type: "function",
+    name: "reveal",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "revealed",
+    stateMutability: "view",
+    inputs: [
+      { name: "matchId", type: "uint256" },
+      { name: "maker", type: "address" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
     name: "quoteCount",
     stateMutability: "view",
     inputs: [],
@@ -71,7 +89,7 @@ export const ZAKU_ABI = [
       { name: "active", type: "bool" },
       { name: "side", type: "bytes32" },
       { name: "price", type: "bytes32" },
-      { name: "size", type: "bytes32" },
+      { name: "remaining", type: "bytes32" },
     ],
   },
   {
@@ -86,6 +104,21 @@ export const ZAKU_ABI = [
       { name: "fillPrice", type: "bytes32" },
       { name: "fillSize", type: "bytes32" },
     ],
+  },
+  {
+    type: "event",
+    name: "RevealRequested",
+    inputs: [
+      { name: "matchId", type: "uint256", indexed: true },
+      { name: "maker", type: "address", indexed: true },
+    ],
+    anonymous: false,
+  },
+  {
+    type: "event",
+    name: "MatchOpened",
+    inputs: [{ name: "matchId", type: "uint256", indexed: true }],
+    anonymous: false,
   },
 ] as const;
 
@@ -165,7 +198,7 @@ export interface QuoteRow {
   active: boolean;
   side: `0x${string}`;
   price: `0x${string}`;
-  size: `0x${string}`;
+  remaining: `0x${string}`;
 }
 
 export interface MatchRow {
@@ -232,6 +265,32 @@ export async function cancelQuote(session: Session, id: number): Promise<`0x${st
   });
 }
 
+/**
+ * Consent-to-open: a maker records intent to open a match. The first call
+ * changes nothing observable about the fill; only when BOTH makers have
+ * called this does the contract grant the pair the verdict + fill.
+ */
+export async function openMatch(session: Session, matchId: number): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "reveal",
+    args: [BigInt(matchId)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Public consent flag: has this maker requested to open this match? */
+export async function hasRevealed(session: Session, matchId: number, who: `0x${string}`): Promise<boolean> {
+  return session.publicClient.readContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "revealed",
+    args: [BigInt(matchId), who],
+  });
+}
+
 export async function readQuote(session: Session, id: number): Promise<QuoteRow> {
   const r = (await session.publicClient.readContract({
     address: ZAKU_ADDRESS,
@@ -240,7 +299,7 @@ export async function readQuote(session: Session, id: number): Promise<QuoteRow>
     args: [BigInt(id)],
   })) as readonly [`0x${string}`, bigint, boolean, `0x${string}`, `0x${string}`, `0x${string}`];
 
-  return { id, maker: r[0], expiry: r[1], active: r[2], side: r[3], price: r[4], size: r[5] };
+  return { id, maker: r[0], expiry: r[1], active: r[2], side: r[3], price: r[4], remaining: r[5] };
 }
 
 export async function readMatch(session: Session, id: number): Promise<MatchRow> {
@@ -283,8 +342,10 @@ export interface FillReveal {
 /**
  * User-decrypt the match verdict + fill as the connected wallet.
  * First call prompts an EIP-712 permit signature (explicit user action).
- * Reverts if the wallet is not one of the two counterparties — which is
- * exactly the access-control demo.
+ * Only works AFTER both makers called reveal() — the contract granted the
+ * ACL then; before that the relayer denies even the pair. Reverts if the
+ * wallet is not one of the two counterparties — which is exactly the
+ * access-control demo.
  */
 export async function revealFill(session: Session, m: MatchRow): Promise<FillReveal> {
   const decrypted = await session.sdk.decryption.decryptValues([

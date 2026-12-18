@@ -218,7 +218,7 @@ async function dump(page, label) {
       .waitForFunction(
         () => {
           const t = document.body.innerText;
-          if (t.includes("match executed")) return "ok";
+          if (t.includes("match attempt recorded")) return "ok";
           if (t.includes("match failed")) return "fail";
           return false;
         },
@@ -238,16 +238,45 @@ async function dump(page, label) {
     await HOLD(3500);
     await shot(page, "05-match");
 
-    // 5 — buyer reveal (wallet A) — the match created in THIS take
+    // 4b — seller OPEN (consent-to-open, step 1 of 2, wallet B)
+    await page.reload({ waitUntil: "load" });
+    await install(page, "B");
+    await connect(page);
+    await waitText(page, "OPEN MATCH", 40000);
+    await scrollTo(page, "#tapePanel");
+    await page.waitForFunction(
+      (m) => document.querySelector(`[data-open="${m}"]`) !== null,
+      idM,
+      { timeout: 30000 }
+    );
+    await page.evaluate(
+      (m) => document.querySelector(`[data-open="${m}"]`).click(),
+      idM
+    );
+    await waitText(page, "open requested", 30000);
+    console.log("B opened the match (consent #1)");
+
+    // 5 — buyer OPEN then reveal (wallet A) — the match created in THIS take
     await page.reload({ waitUntil: "load" });
     await install(page, "A");
     await connect(page);
-    await waitText(page, "REVEAL FILL", 40000);
+    await waitText(page, "OPEN MATCH", 40000);
     await scrollTo(page, "#tapePanel");
+    await page.waitForFunction(
+      (m) => document.querySelector(`[data-open="${m}"]`) !== null,
+      idM,
+      { timeout: 30000 }
+    );
+    await page.evaluate(
+      (m) => document.querySelector(`[data-open="${m}"]`).click(),
+      idM
+    );
+    await waitText(page, "open requested", 30000);
+    // A's open completes the consent (B opened in 4b) → reveal appears
     await page.waitForFunction(
       (m) => document.querySelector(`[data-reveal="${m}"]`) !== null,
       idM,
-      { timeout: 30000 }
+      { timeout: 40000 }
     );
     await page.evaluate(
       (m) => document.querySelector(`[data-reveal="${m}"]`).click(),

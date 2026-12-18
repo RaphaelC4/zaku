@@ -402,6 +402,18 @@ td.mono-strong {
   color: var(--faint);
 }
 
+.row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.btn.picked {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .mine {
   color: var(--buy);
 }
@@ -453,6 +465,14 @@ td.mono-strong {
 
 .tape-main .tape-void {
   color: var(--faint);
+}
+
+.tape-main .tape-wait {
+  color: var(--sell);
+}
+
+.tape-main .tape-open {
+  color: var(--buy);
 }
 
 .tape-sub {

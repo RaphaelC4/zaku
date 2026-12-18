@@ -35,7 +35,8 @@
         <p class="hero-sub">
           The dark pool for naira/USDT traders. Price, side and size are encrypted
           before they ever touch the chain — matching runs on ciphertext, and the
-          only number revealed is the fill. Built on Zama Protocol.
+          fill is revealed only when both counterparties open the match.
+          Built on Zama Protocol.
         </p>
       </section>
 
@@ -87,7 +88,7 @@
         <!-- 2. MATCH -->
         <section class="panel" id="matchPanel">
           <h2><span class="step">2</span> RUN MATCH</h2>
-          <p class="hint">permissionless — anyone can poke it; the verdict stays sealed</p>
+          <p class="hint">permissionless — anyone can poke it; the verdict stays sealed until both makers open</p>
           <div class="match-row">
             <label class="field">
               <span>QUOTE A</span>
@@ -106,7 +107,7 @@
         <!-- 3. SEALED QUOTES -->
         <section class="panel panel-wide" id="quotesPanel">
           <h2><span class="step">3</span> SEALED QUOTES</h2>
-          <p class="hint">what the chain stores — handles, not numbers</p>
+          <p class="hint">the tape: handles, not numbers — pick two quotes to request a match</p>
           <div class="table-wrap">
             <table id="quoteTable">
               <thead>
@@ -131,7 +132,7 @@
         <!-- 4. TAPE -->
         <section class="panel panel-wide" id="tapePanel">
           <h2><span class="step">4</span> TAPE</h2>
-          <p class="hint">fills decrypt for the two counterparties only — nobody else, ever</p>
+          <p class="hint">both makers open the match → the fill decrypts for the pair only — nobody else, ever</p>
           <div id="tapeList" class="tape">
             <div class="tape-empty">no matches yet — pair two quotes in step 2</div>
           </div>
