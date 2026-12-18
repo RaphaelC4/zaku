@@ -8,15 +8,21 @@ Jan 13 submission.
 
 ## Use case — Nigeria P2P traders
 
-**Evidence:** `README.md` §How it works, `PLAN.md` "Target user",
-video beat 1.
+**Evidence:** `README.md` §How it works + §Market & validation (cited),
+`PLAN.md` "Target user", video beat 1.
 
-Nigeria is Africa's biggest P2P crypto market and every order book in it is
-public. Visible liquidity gets hunted: scammers target visible size,
-competitors undercut your price, your position is front-run before you
-finish filling. Zaku names the user and the leak — a bilateral dark pool
-where the book itself is the secret. The NGN leg is an encrypted quoted
-rate, which is what a P2P desk actually negotiates.
+Nigeria is Africa's biggest P2P crypto market — $92.1B received in 12
+months, 6th worldwide for adoption (Chainalysis 2025) — and every order
+book in it is public. Visible liquidity gets hunted: scammers target
+visible size, competitors undercut your price, your position is
+front-run before you finish filling. This is documented at trader level:
+Nigerian P2P surveys report 60%+ not receiving the full amount and 45%+
+receiving fake payment screenshots, with suspicious behaviour in ~1 of 6
+trades (Breet report via BusinessDay/Techpoint). The founder also traded
+P2P first-hand — the leak is lived, not theorized. Zaku names the user
+and the leak — a bilateral dark pool where the book itself is the
+secret. The NGN leg is an encrypted quoted rate, which is what a P2P desk
+actually negotiates.
 
 ## Confidentiality design
 

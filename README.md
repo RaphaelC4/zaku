@@ -174,6 +174,31 @@ Optional **step 5 — agent relay**: the maker signs an EIP-712 mandate over
 the sealed handles, then a second wallet relays it on-chain as
 `submitQuoteFor` (the demo's "USE MY ADDRESS" lets one wallet do both).
 
+## Market & validation
+
+- Nigeria is Africa's largest crypto market: **$92.1B** received in 12
+  months and **6th worldwide** on the Chainalysis 2025 adoption index —
+  about 3× the next African country
+  ([Chainalysis, Oct 2025](https://chainalysis.com/blog/subsaharan-africa-crypto-adoption-2025)).
+- P2P is the main rail: the naira↔USDT trade has run buyer-to-seller for
+  years — Nigeria is one of the world's largest P2P markets
+  ([Chainalysis on Africa's grassroots adoption](https://chainalysis.com/blog/africas-grassroots-cryptocurrency-adoption)).
+- The hostility is documented, not asserted: a survey of Nigerian P2P
+  traders found **60%+ did not receive the full amount** from buyers and
+  **45%+ were sent fake payment screenshots**; a 100-trade field test
+  found suspicious behaviour in **about 1 in 6 trades**
+  ([BusinessDay](https://businessday.ng/bd-weekender/article/the-common-problems-with-p2p-inside-breets-new-report-on-nigerias-crypto-cashout-reality),
+  [Techpoint Africa](https://techpoint.africa/insight/breet-state-of-p2p-in-nigeria)).
+- **First-hand:** Zaku came out of the founder's own P2P trading — the
+  leak it closes (public price and size getting targeted) was lived on
+  the other side of the book, not read in a report.
+
+**Validation status (honest):** problem ✅ (citations + first-hand
+experience) · solution ✅ (31 tests, two-wallet E2E, live testnet demo) ·
+desk demand ⏳ **not yet measured** — we claim no interviews we didn't
+do; the post-hackathon step is running the live demo with real desks and
+recording what they actually say.
+
 ## Scope (honest)
 
 - **Bilateral matching only** — no order book, no matching engine. Anyone
