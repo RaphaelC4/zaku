@@ -90,8 +90,9 @@ match with the fill staying with the pair, tampered expiry, tampered
 handle, wrong signer, garbage signature, replay, agent-cannot-cancel.
 Full analysis in [docs/THREAT-MODEL.md §7](docs/THREAT-MODEL.md).
 
-**Demo status:** contract-level only — the web demo has no UI for this
-path yet.
+**Demo status:** shipped — step 5 (AGENT RELAY) in the web demo: the
+maker signs the mandate in-wallet, the agent wallet relays it via
+`submitQuoteFor` (one wallet can do both via "USE MY ADDRESS").
 
 ## Repository layout
 
