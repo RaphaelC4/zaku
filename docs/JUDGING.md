@@ -26,9 +26,10 @@ rate, which is what a P2P desk actually negotiates.
 |---|---|
 | Encrypted at rest: quotes / sizes | §2 **[DONE]** — `ebool`/`euint64` handles in state, `getQuote` returns ciphertext |
 | Encrypted in motion: settlement amount | §6 **[DONE]** — confidential token path, proven on live stack (`test_settlementOnLiveStack`) |
-| Who can decrypt | §3 matrix **[DONE]** — counterparties → fill only; third-party denial is a passing test |
+| Who can decrypt | §3 matrix **[DONE]** — counterparties → fill only, granted when both open; third-party denial is a passing test |
 | What still leaks | §4 — addresses, timing, existence, cancellation, correlation, all enumerated |
 | **MEV & front-running section** | §5 **[DONE]** — intent-leakage claim supported, ordering/post-fill/mempool limits stated, explicit *not claimed* table |
+| **Probing / forced counterparty** | §5.3 **[DONE]** — v1 attack confirmed line-by-line, consent-to-open fix shipped in v2, 6 dedicated tests (`test_forcedMatch_revealsNothingUntilBothOpen` …) |
 
 Key tests: `test_thirdPartyCannotDecryptFill`,
 `test_fillNotPubliclyDecryptable`, `test_fullFlowOnLiveBscTestnetStack`
@@ -48,8 +49,8 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 - Deploy **live on chain 97**: `ZakuPool` = `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36`
   (v2 consent-to-open build; supersedes v1 `0xd8C66…`, which stays on-chain).
   (`forge script script/Deploy.s.sol --broadcast --legacy --gas-price …`).
-- Web demo: connect → seal → match → reveal → observer view,
-  `npm run build` green, loads with zero console errors.
+- Web demo: connect → seal → match → open (both makers) → reveal →
+  observer view, `npm run build` green, loads with zero console errors.
 - **Full browser E2E through the real UI, two wallets, live chain (2026-12-18):**
   seal BUY (wallet A) + seal SELL (wallet B) → match on ciphertext →
   buyer reveal `FILLED @ 1,612.40 · 100.00 USDT` → observer
@@ -63,8 +64,10 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 **Evidence:** `demo/` — one screen, four numbered steps.
 
 Connect wallet (chain-97 auto-switch) → seal a quote (encryption is
-invisible: "encrypting in your browser…" → wallet confirm) → tape row →
-**REVEAL** → `FILLED @ 1,612.40 · 100.00 USDT`. The **observer view**
+invisible: "encrypting in your browser…" → wallet confirm) → pick two
+quotes on the tape → **OPEN MATCH** (both makers consent; sealed until
+the second one) → **REVEAL** → `FILLED @ 1,612.40 · 100.00 USDT`. The
+**observer view**
 panel shows the same chain data with zero prices and a button that
 demonstrates public decryption being denied. Session log narrates every
 step in plain language.
@@ -73,7 +76,7 @@ step in plain language.
 
 **Evidence:** `README.md` §Test/§Deploy, this table.
 
-- Clean, commented, tested code: 24 tests including live-stack E2E, a
+- Clean, commented, tested code: 31 tests including live-stack E2E, a
   confidential-settlement E2E, and the signed-mandate suite; deploy script;
   pinned toolchain (`foundry.toml`).
 - **Path to production:** `ZamaBscConfig` already covers chainId 56 —

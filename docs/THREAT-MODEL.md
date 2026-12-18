@@ -12,8 +12,8 @@ are labeled honestly, never claimed as shipped.
 | Asset | Sensitivity | Where it lives |
 |---|---|---|
 | Quote terms: side, price (NGN/USDT rate), size | **high** — the trader's book | FHE ciphertext in contract state (`ebool`/`euint64` handles) |
-| Match verdict (`matched`) | high — reveals a trading decision | FHE ciphertext, ACL'd to 2 makers **[DONE]** |
-| Fill price / fill size | **high** — the trade itself | FHE ciphertext, ACL'd to 2 makers **[DONE]** |
+| Match verdict (`matched`) | high — reveals a trading decision | FHE ciphertext, granted to the 2 makers only after **both open** **[DONE]** |
+| Fill price / fill size | **high** — the trade itself | FHE ciphertext, granted to the 2 makers only after **both open** **[DONE]** |
 | Counterparty identities | medium | on-chain addresses (public by nature of EVM) **[LEAK — by design]** |
 | Settlement amount | high | must never travel in plaintext — see §6 |
 
@@ -38,14 +38,15 @@ never to the app operator. **[DONE]**
 
 | Data | Maker of the quote | Counterparty | Contract | Anyone else / public |
 |---|---|---|---|---|
-| Own quote terms | ✅ (their own input, they hold it) | ❌ | persistent `allowThis` (to re-read in match) | ❌ |
-| Match verdict | ✅ (after match) | ✅ (after match) | ✅ `allowThis` | ❌ **[DONE — tested]** |
-| Fill price / fill size | ✅ | ✅ | ✅ `allowThis` | ❌ **[DONE — tested]** |
+| Own quote terms | ✅ (their own input, they hold it; contract also grants read on their own `remaining`) | ❌ | persistent `allowThis` (to re-read in match) | ❌ |
+| Match verdict | ✅ (after **both** makers call `reveal`) | ✅ (after both open) | ✅ `allowThis` | ❌ **[DONE — tested]** |
+| Fill price / fill size | ✅ (after both open) | ✅ (after both open) | ✅ `allowThis` | ❌ **[DONE — tested]** |
 | Someone else's quote | ❌ | ❌ | — | ❌ |
 
-- Selective grants happen in `matchQuotes` via `FHE.allow(handle, maker)`
-  for exactly two addresses. **There is no `makePubliclyDecryptable` call
-  anywhere in the codebase.**
+- Selective grants happen in `reveal()` — the **second** maker to open
+  triggers `FHE.allow(handle, maker)` for exactly two addresses. Before
+  that, even the pair cannot decrypt (tested: `test_revealRequiresBothMakers`).
+  **There is no `makePubliclyDecryptable` call anywhere in the codebase.**
 - Negative tests: a third party attempting user-decrypt on a fill reverts
   (`test_thirdPartyCannotDecryptFill`, `test_fullFlowOnLiveBscTestnetStack`),
   and `decryptPublicValues` on a fill handle fails
@@ -59,8 +60,12 @@ Honesty beat — judges should know we counted:
 1. **Participant addresses** — `QuoteSubmitted(quoteId, maker, expiry)` and
    who signed each tx. EVM public by default; not hidden.
 2. **Quote existence and timing** — event + timestamp.
-3. **"A match happened"** — `MatchCreated` event and both quotes flipping
-   `active=false`. The *pair* is public; the *terms* are not.
+3. **"A match was attempted"** — `MatchCreated` event names the pair, and
+   the public `revealed(matchId, maker)` flags plus `RevealRequested` /
+   `MatchOpened` events show who asked to open a match and when a pair
+   opened one. The *pair* and the *consent state* are public; the *terms*
+   are not. Matching never changes a quote's public state — `active` flips
+   only on cancellation (no burn, see §5.3).
 4. **Cancellation** — `QuoteCancelled` is a public flag flip. Cancelling
    reveals that address X was in the book and is no longer.
 5. **Expiry** — stored in plaintext (needed for the cheap on-chain liveness
@@ -92,9 +97,10 @@ observer view in the demo (same chain, same data, zero prices).
 **a) Ordering / "MEV on the match"** — `matchQuotes(idA, idB)` is
 permissionless, so a searcher *can* front-run the pair's own match call.
 What can they extract? Nothing from ordering alone: the verdict and fill are
-computed on ciphertext and ACL'd to the two makers regardless of which
-transaction order executes them. There is no arbitrage to capture from an
-event whose contents are opaque to the capturer. What ordering *does* buy:
+computed on ciphertext and granted to the two makers only when both of them
+open the match — regardless of which transaction order recorded the pair.
+There is no arbitrage to capture from an event whose contents are opaque
+to the capturer. What ordering *does* buy:
 timing influence over **when** a match is recorded (block-level censorship or
 delay), i.e. liveness interference, not value extraction.
 
@@ -118,16 +124,82 @@ but not the cleartext. Repeated decryption patterns could correlate a
 trader's activity across quotes they own — same leak class as §4.7.
 
 **e) Griefing / denial** — anyone can spam `matchQuotes` with non-crossing
-pairs (gas-heavy FHE work, no value extracted). It costs them gas, emits
-events that pollute the tape, and consumes no victim funds. Not free for
-the attacker; not prevented by us. Self-match (wash trading) *is* prevented.
+pairs (gas-heavy FHE work, no value extracted). It costs them gas and emits
+events that pollute the tape. Since v2 it changes **nothing else**: no
+decryption (§5.3), no burn (`active` is never touched by matching), no
+victim funds, no victim order destroyed. Not free for the attacker; not
+prevented by us. Self-match (wash trading) *is* prevented.
 
-### 5.3 Claims table
+### 5.3 Probing & pinging — the forced-counterparty attack
+
+*(Found by an external review of our own docs, then confirmed line-by-line
+in the v1 code. We fix it in v2 rather than merely documenting it — the
+walkthrough stays here so judges can audit the reasoning.)*
+
+**The attack against v1 (confirmed, now closed).** The fill was the
+midpoint of the two prices and the size the min of the two sizes, both
+granted to both makers at match time — and `matchQuotes` was
+permissionless. A counterparty who knows their own terms recovers yours
+exactly: `your price = 2 × fill − their price`; if the fill size is below
+theirs, it *is* your size; the side comes from the match itself. So:
+
+1. Attacker seals `SELL @ ~0, size = huge` (cost: one ordinary quote).
+2. Attacker calls `matchQuotes(victimQuote, theirs)` — permissionless,
+   no consent, price never validated against anything.
+3. If the victim was a BUY: the pair crosses, the attacker decrypts the
+   fill, and learns the victim's **exact price and size** (1–2 txs, gas
+   only). If the victim was a SELL: no fill, but the attacker still learns
+   **the side** — and in v1 *both quotes were marked inactive on every
+   match, crossing or not*, so the victim's order was destroyed either way.
+
+v1's own threat model did not model an adversary who *becomes* the pair.
+Claims like "nothing decrypts publicly" stayed literally true while the
+forced counterparty extracted terms — the gap was consent, not encryption.
+
+**The v2 defense — consent-to-open (implemented, tested).** `matchQuotes`
+now grants nothing to any maker and never touches quote state; it only
+records `MatchCreated` and computes the fill on ciphertext (contract keeps
+`allowThis` for the later open). The verdict and fill are granted to the
+pair **only when both makers call `reveal(matchId)`**:
+
+- first `reveal` — records intent only (`RevealRequested`, public flag);
+  the caller chose to reveal, nothing decrypts;
+- second `reveal` — grants verdict + fill to both makers, consumes the
+  encrypted `remaining` size (saturating), emits `MatchOpened`.
+
+An attacker can still force-match anything — but learns **nothing**, not
+even the side, and the victim's quote survives untouched. The victim sees
+the attacker's address in `MatchCreated` *before* choosing whether to open.
+Informed consent, on-chain, per match — and it doubles as the settlement
+gate: nothing is fillable until both desks agreed to open.
+
+**Tests:** `test_forcedMatch_revealsNothingUntilBothOpen` (attacker
+decrypts nothing, no burn, no consent flags), `test_revealRequiresBothMakers`
+(one-sided reveal stays sealed), `test_doubleRevealReverts`,
+`test_nonMakerRevealReverts`, `test_consumedQuoteCannotMatchAgain`,
+`test_failedMatch_quotesSurviveForRealCounterparty` — plus the live-stack
+versions in `ZakuPoolForkTest`.
+
+**Residual (honest):**
+
+- Your **agreed** counterparty learns the trade terms after both open —
+  inherent to bilateral trading, not a leak.
+- Fill size = `min(remaining)` bounds what one open reveals about the
+  larger side (they reveal only the smaller number).
+- `MatchCreated` spam remains possible (gas-funded tape pollution, §5.2e);
+  it reveals nothing and burns nothing.
+- Consent is not settlement enforcement: a party who opens may still fail
+  to pay off-chain — out of scope (no escrow/atomic swap in this build),
+  stated in README scope.
+
+### 5.4 Claims table
 
 | Claim | Status |
 |---|---|
 | "Intent leakage is eliminated" | ✅ supported: ciphertext-only inputs/state/events, tested observer denial |
-| "Front-running your fill price is impossible" | ✅ supported: fill ACL'd to 2 makers, third-party decrypt reverts |
+| "Front-running your fill price is impossible" | ✅ supported: fill granted to 2 makers only after both open, third-party decrypt reverts |
+| "A forced match leaks your terms" | ✅ **not possible in v2** — consent-to-open, tested (`test_forcedMatch_revealsNothingUntilBothOpen`); walkthrough in §5.3 |
+| "Matching destroys a non-crossing order" | ✅ **not possible in v2** — matching never touches `active`; consumption is encrypted `remaining`, tested |
 | "No MEV exists" | ❌ **not claimed** — ordering griefing and post-fill reaction documented above |
 | "Private mempool / no tx observation" | ❌ **not claimed** — out of scope on BSC testnet |
 
@@ -199,11 +271,11 @@ signer → `InvalidSignature`; no signature → no quote through
 | Component | Trust |
 |---|---|
 | Zama FHEVM stack (executor, ACL, KMS, relayer) | protocol trust — inherited, not ours |
-| ZakuPool contract | trust-minimized: no admin keys, no owner functions, permissionless match |
+| ZakuPool contract | trust-minimized: no admin keys, no owner functions, permissionless match, consent-to-open reveal |
 | Demo frontend | untrusted viewer — handles all user keys in-browser, no server |
 | Wallet (EIP-712 permits) | user trust — user signs exactly what they see |
 | Deployer key (`.env`) | local only, gitignored, testnet-only value |
 
 ZakuPool itself: **no owner, no admin, no upgrade, no pause** — anyone can
-`matchQuotes`, only a maker can `cancelQuote`, nobody can read a fill they
-are not party to.
+`matchQuotes`, only a maker can `cancelQuote`, a match opens only with both
+makers' consent, and nobody can read a fill they are not party to.

@@ -9,7 +9,7 @@ hunted — scammers target it, competitors undercut it. Zaku is a bilateral
 dark pool: side, price and size are **FHE-encrypted in the browser** before
 they touch the chain, the match check runs entirely on ciphertext, and the
 only values ever decrypted are the match verdict, fill price and fill size
-— to the two counterparties, nobody else.
+— only after both counterparties open the match, to those two, nobody else.
 
 ## How it works
 
@@ -18,8 +18,10 @@ maker A ── encrypt(side, price, size) ──▶ submitQuote ──┐
                                                         ├─ matchQuotes (FHE on ciphertext)
 maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
                                                         │
-                   fill price / size / verdict          ▼
-                   ACL'd to makers A+B only ──▶ "FILLED @ 1,612.40"
+                   both makers call reveal()            │
+                   (2nd consent opens the pair)         ▼
+                   fill price / size / verdict ──▶ "FILLED @ 1,612.40"
+                   granted to makers A+B only
 ```
 
 - **Quote**: `submitQuote` takes one Zama SDK input proof covering all three
@@ -27,10 +29,14 @@ maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
   front-runner cannot swap in different terms.
 - **Match**: `matchQuotes` is permissionless. Sides must differ (encrypted
   XOR), buyer price ≥ seller price (encrypted compare), fill = midpoint,
-  size = min, zeroed when quotes don't cross. Nothing decrypts here.
-- **Reveal**: `FHE.allow` to exactly the two makers. Never
-  `makePubliclyDecryptable` on fill data. Third-party decrypt is tested
-  (and denied).
+  size = min, zeroed when quotes don't cross. Nothing decrypts here,
+  nothing burns — matching never touches a quote's public state.
+- **Open + reveal**: each maker calls `reveal(matchId)` to consent. The
+  first call only records intent; the second grants the pair the verdict
+  and fill — `FHE.allow` in `reveal()` for exactly the two makers, never
+  `makePubliclyDecryptable` on fill data. A forced match by a stranger
+  learns nothing (see [THREAT-MODEL §5.3](docs/THREAT-MODEL.md)). Third-
+  party decrypt is tested (and denied).
 - **Settle**: the seller re-grants the fill handle to `cUSDCMock`
   (one `ACL.allow`, public `Allowed` event shows the handle, never the
   amount) and calls `confidentialTransfer(buyer, fillSize)` — no plaintext
@@ -63,8 +69,8 @@ and only with the maker's signature over it.
   (`MandateAlreadyUsed`).
 - Submit-only: the agent can never cancel — `cancelQuote` still requires
   `msg.sender == maker` (tested).
-- The quote stays the maker's: it matches normally, and the fill decrypts
-  to the maker, not the agent.
+- The quote stays the maker's: it matches normally, and once both makers
+  open the match the fill decrypts to the maker, not the agent.
 
 **Honest limits.**
 
@@ -146,8 +152,9 @@ npm run dev             # http://localhost:5173
 ```
 
 Flow: connect wallet (chain 97 auto-switch) → **seal a quote** (FHE WASM
-encryption happens in your browser) → **match on ciphertext** → **reveal**
-your fill (wallet signs an EIP-712 decryption permit on first use) →
+encryption happens in your browser) → **match on ciphertext** → **open the
+match** (both makers consent; nothing decrypts until the second one) →
+**reveal** your fill (wallet signs an EIP-712 decryption permit on first use) →
 **settle** (seller: shield → one ACL grant → `confidentialTransfer`, the
 amount never appears in calldata) → **observer view** shows exactly what
 everyone else sees: addresses, timing, handles — and an
@@ -156,7 +163,8 @@ everyone else sees: addresses, timing, handles — and an
 ## Scope (honest)
 
 - **Bilateral matching only** — no order book, no matching engine. Anyone
-  can poke `matchQuotes`, but only the pair ever learns the result.
+  can poke `matchQuotes` — a forced match learns nothing and burns nothing
+  — and only the pair ever learns the result, once both open it.
 - The NGN leg is an **encrypted quoted rate** (integer, 1e6 precision) —
   naira has no onchain testnet asset, and a P2P desk negotiates rates.
 - Settlement moves **`cUSDCMock`** (Zama's confidential USDC on testnet) —
