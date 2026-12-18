@@ -1,0 +1,166 @@
+# ZAKU — the dark pool for naira/USDT traders
+
+**Zaku — built on Zama Protocol** · BNB Smart Chain **testnet** (chainId 97) · Zama track, BNB Privacy Hackathon
+
+Sealed quotes in. One number out. Nobody sees your book.
+
+Nigerian P2P traders quote on public order books, where visible size gets
+hunted — scammers target it, competitors undercut it. Zaku is a bilateral
+dark pool: side, price and size are **FHE-encrypted in the browser** before
+they touch the chain, the match check runs entirely on ciphertext, and the
+only value ever decrypted is the fill price — to the two counterparties,
+nobody else.
+
+## How it works
+
+```
+maker A ── encrypt(side, price, size) ──▶ submitQuote ──┐
+                                                        ├─ matchQuotes (FHE on ciphertext)
+maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
+                                                        │
+                   fill price / size / verdict          ▼
+                   ACL'd to makers A+B only ──▶ "FILLED @ 1,612.40"
+```
+
+- **Quote**: `submitQuote` takes one Zama SDK input proof covering all three
+  encrypted inputs. The proof binds the values to (pool, sender) — a
+  front-runner cannot swap in different terms.
+- **Match**: `matchQuotes` is permissionless. Sides must differ (encrypted
+  XOR), buyer price ≥ seller price (encrypted compare), fill = midpoint,
+  size = min, zeroed when quotes don't cross. Nothing decrypts here.
+- **Reveal**: `FHE.allow` to exactly the two makers. Never
+  `makePubliclyDecryptable` on fill data. Third-party decrypt is tested
+  (and denied).
+- **Settle**: the seller re-grants the fill handle to `cUSDCMock`
+  (one `ACL.allow`, public `Allowed` event shows the handle, never the
+  amount) and calls `confidentialTransfer(buyer, fillSize)` — no plaintext
+  amount in any transaction. Proven end-to-end on the live stack
+  (`test_settlementOnLiveStack`: buyer=6, seller=94).
+- **Delegate**: an agent can relay a quote the maker signed — see
+  [Agent delegation](#agent-delegation-signed-mandate) below.
+
+## Agent delegation (signed mandate)
+
+A trader can hand an agent — a bot, an assistant, an automation — the right
+to *relay* a sealed quote, without ever handing it the right to invent one.
+
+**How it works.** Before the agent acts, the maker's wallet encrypts the
+terms and signs an EIP-712 message over the *exact* values:
+`QuoteMandate(maker, side, price, size, expiry)` under domain
+`(name "Zaku", version "1", chainId, this pool)`. `submitQuoteFor` only
+accepts a quote whose bytes recover to `maker` under that signature — flip
+one byte of any handle, one second of expiry, or the maker address, and it
+reverts `InvalidSignature`. No signature → no quote through this path.
+
+**Why the maker encrypts bound to the agent.** The Zama input proof
+verifies against `msg.sender`, so the maker's wallet encrypts with the
+agent's address as the bound user: only that agent can relay that proof,
+and only with the maker's signature over it.
+
+**Properties.**
+
+- Replay guard: one mandate digest creates exactly one quote
+  (`MandateAlreadyUsed`).
+- Submit-only: the agent can never cancel — `cancelQuote` still requires
+  `msg.sender == maker` (tested).
+- The quote stays the maker's: it matches normally, and the fill decrypts
+  to the maker, not the agent.
+
+**Honest limits.**
+
+- The signature binds the **ciphertexts**, not plaintext numbers — the
+  contract cannot read plaintexts. The maker must sign handles produced by
+  their own wallet's encryption; signing handles someone else encrypted
+  would authorize terms they never saw.
+- Delegation is public: `QuoteSubmittedFor(quoteId, maker, agent)` names
+  both parties — addresses, never terms.
+
+**Evidence.** `test/ZakuMandate.t.sol` — 8 tests: valid relay, normal
+match with the fill staying with the pair, tampered expiry, tampered
+handle, wrong signer, garbage signature, replay, agent-cannot-cancel.
+Full analysis in [docs/THREAT-MODEL.md §7](docs/THREAT-MODEL.md).
+
+**Demo status:** contract-level only — the web demo has no UI for this
+path yet.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `src/ZakuPool.sol` | the pool: sealed quotes, ciphertext matching, selective fill reveal |
+| `test/ZakuPool.t.sol` | 10 local tests (zero network) |
+| `test/ZakuPoolFork.t.sol` | full-flow E2E against the **live BSC testnet FHEVM stack** (fork) |
+| `script/Deploy.s.sol` | deploy script (reads `ZAKU_PK` from `.env`) |
+| `demo/` | Vite + TypeScript web demo (browser-side encryption, wallet reveal, observer view) |
+| `docs/THREAT-MODEL.md` | confidentiality design, decrypt matrix, **MEV & front-running section** |
+| `docs/JUDGING.md` | hackathon rubric → evidence map |
+| `PLAN.md` | build plan and session log |
+
+## Requirements
+
+- [Foundry](https://book.getfoundry.sh/) (tested with 1.9.0), solc 0.8.24
+- Node 20+ (demo app)
+- Dependencies are vendored in `lib/` (forge-std v1.11.0, encrypted-types
+  v0.4.0, fhevm-forge v0.14.1, `@fhevm/solidity` 0.14.9 via soldeer)
+
+## Test
+
+```shell
+forge test
+```
+
+- Local suites run with **zero network**.
+- `ZakuPoolForkTest` and `ForkTest` fork the live BSC testnet stack —
+  expect ~90–150 s per fork test. They prove the real input verifier and
+  real ACL accept our flow.
+
+## Deploy (BSC testnet)
+
+1. Get tBNB for the deployer: https://www.bnbchain.org/en/testnet-faucet (manual captcha)
+2. Put the deployer key in `.env` as `ZAKU_PK=0x…` (gitignored)
+3. Run:
+
+```shell
+forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast
+```
+
+No constructor arguments — `ZamaBscConfig` resolves the FHEVM stack from
+`block.chainid`.
+
+**Deployed 2026-12-18:** `ZakuPool` = `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e`
+(BSC testnet, chain 97) — includes the signed-mandate agent path
+(`submitQuoteFor`). Broadcast note: EIP-1559 txs sat unmined in the
+public mempool; `--legacy --gas-price 3000000000` includes immediately:
+
+## Demo
+
+```shell
+cd demo
+npm install
+cp .env.example .env    # set VITE_ZAKU_ADDRESS to the deployed pool
+npm run dev             # http://localhost:5173
+```
+
+Flow: connect wallet (chain 97 auto-switch) → **seal a quote** (FHE WASM
+encryption happens in your browser) → **match on ciphertext** → **reveal**
+your fill (wallet signs an EIP-712 decryption permit on first use) →
+**settle** (seller: shield → one ACL grant → `confidentialTransfer`, the
+amount never appears in calldata) → **observer view** shows exactly what
+everyone else sees: addresses, timing, handles — and an
+`ATTEMPT PUBLIC DECRYPT` button that is *supposed* to fail.
+
+## Scope (honest)
+
+- **Bilateral matching only** — no order book, no matching engine. Anyone
+  can poke `matchQuotes`, but only the pair ever learns the result.
+- The NGN leg is an **encrypted quoted rate** (integer, 1e6 precision) —
+  naira has no onchain testnet asset, and a P2P desk negotiates rates.
+- Public by design: participant addresses, quote/match existence and timing,
+  cancellation, gas. See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for
+  the full leak inventory including MEV limits.
+
+## Naming
+
+"Zaku" is close to sponsor "Zama" — this project is written as
+**"Zaku — built on Zama Protocol"** everywhere. Independent hackathon
+submission; not an official Zama product.

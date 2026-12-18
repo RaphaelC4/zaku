@@ -1,0 +1,97 @@
+# Zaku — Judging rubric → evidence
+
+**Zaku — built on Zama Protocol** · Zama track ($10,000 cUSDT) · BNB Privacy Hackathon
+
+Quick map: each judging criterion → where to verify it in this repo.
+Status marks: **[DONE]** = shipped and tested now, **[NEXT]** = lands before
+Jan 13 submission.
+
+## Use case — Nigeria P2P traders
+
+**Evidence:** `README.md` §How it works, `PLAN.md` "Target user",
+video beat 1.
+
+Nigeria is Africa's biggest P2P crypto market and every order book in it is
+public. Visible liquidity gets hunted: scammers target visible size,
+competitors undercut your price, your position is front-run before you
+finish filling. Zaku names the user and the leak — a bilateral dark pool
+where the book itself is the secret. The NGN leg is an encrypted quoted
+rate, which is what a P2P desk actually negotiates.
+
+## Confidentiality design
+
+**Evidence:** `docs/THREAT-MODEL.md` (all five sub-items below).
+
+| Requirement | Where |
+|---|---|
+| Encrypted at rest: quotes / sizes | §2 **[DONE]** — `ebool`/`euint64` handles in state, `getQuote` returns ciphertext |
+| Encrypted in motion: settlement amount | §6 **[DONE]** — confidential token path, proven on live stack (`test_settlementOnLiveStack`) |
+| Who can decrypt | §3 matrix **[DONE]** — counterparties → fill only; third-party denial is a passing test |
+| What still leaks | §4 — addresses, timing, existence, cancellation, correlation, all enumerated |
+| **MEV & front-running section** | §5 **[DONE]** — intent-leakage claim supported, ordering/post-fill/mempool limits stated, explicit *not claimed* table |
+
+Key tests: `test_thirdPartyCannotDecryptFill`,
+`test_fillNotPubliclyDecryptable`, `test_fullFlowOnLiveBscTestnetStack`
+(third party denied on the live stack too).
+
+## End-to-end functionality
+
+**Evidence:** tests + demo.
+
+**[DONE]**
+- Two sealed quotes → match on ciphertext → fill decrypts to the pair only:
+  `test_fullFlowOnLiveBscTestnetStack` (real BSC testnet FHEVM stack via
+  fork), 24/24 suite green.
+- Settlement E2E on the live stack: `test_settlementOnLiveStack` — seller
+  ACL re-grant → `confidentialTransfer` → balances decrypt to buyer=6,
+  seller=94; `test_thirdPartyCannotSpendFill` denies a non-holder.
+- Deploy **live on chain 97**: `ZakuPool` = `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e`
+  (mandate build; supersedes the day's first deploy at `0x8A2C…`).
+  (`forge script script/Deploy.s.sol --broadcast`).
+- Web demo: connect → seal → match → reveal → observer view,
+  `npm run build` green, loads with zero console errors.
+- **Full browser E2E through the real UI, two wallets, live chain (2026-12-18):**
+  seal BUY (wallet A) + seal SELL (wallet B) → match on ciphertext →
+  buyer reveal `FILLED @ 1,612.40 · 100.00 USDT` → observer
+  `ACCESS DENIED` → seller reveal → **settlement** (shield → ACL grant →
+  `confidentialTransfer`, tx mined). Signer: an injected test-harness
+  EIP-1193 provider with real local testnet keys — every tx was a real
+  BSC testnet transaction; MetaMask is the intended path for humans.
+
+## User experience
+
+**Evidence:** `demo/` — one screen, four numbered steps.
+
+Connect wallet (chain-97 auto-switch) → seal a quote (encryption is
+invisible: "encrypting in your browser…" → wallet confirm) → tape row →
+**REVEAL** → `FILLED @ 1,612.40 · 100.00 USDT`. The **observer view**
+panel shows the same chain data with zero prices and a button that
+demonstrates public decryption being denied. Session log narrates every
+step in plain language.
+
+## Mainnet readiness
+
+**Evidence:** `README.md` §Test/§Deploy, this table.
+
+- Clean, commented, tested code: 24 tests including live-stack E2E, a
+  confidential-settlement E2E, and the signed-mandate suite; deploy script;
+  pinned toolchain (`foundry.toml`).
+- **Path to production:** `ZamaBscConfig` already covers chainId 56 —
+  BSC *mainnet* FHEVM stack exists (`bnb_smart_chain`), so the same code
+  deploys there with a config/chain switch and no contract changes.
+  No mainnet deployment is attempted (hackathon rule).
+- Known gaps stated openly: demo settlement wiring is done; remaining
+  gaps are the agent-mandate **UI** (contract + tests shipped, §7) and no
+  admin/upgrade (deliberate for a demo pool).
+
+## Submission checklist → status
+
+| Item | Status |
+|---|---|
+| BSC testnet deployment | [DONE] `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` on chain 97 (mandate build) |
+| Live web demo | [DONE] pointed at deployed address, full 2-wallet E2E incl. settlement |
+| Smart contract + frontend code | [DONE] |
+| Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
+| 3-min video pitch | [NEXT] Phase 4 (beat sheet in `PLAN.md`) |
+| X thread / article | [NEXT] Phase 4 |
+| 4 HackQuest links (repo, app, X, video) | [NEXT] at submission |

@@ -1,0 +1,398 @@
+# PLAN — Zaku (BNB Privacy Hackathon)
+
+**Zaku** — *the dark pool for naira/USDT traders.* Sealed quotes in, fill price out.
+Nobody sees your book.
+
+**Track:** Zama — Confidential Onchain Finance ($10,000 cUSDT)
+**Host:** BNB Chain via HackQuest · online · Dec 15 2026 → Jan 15 2027 23:59 UTC
+**Judging ends:** Jan 22 2027 23:59 UTC · winners after that
+
+**Prize structure:** 10,000 cUSDT across up to five winners — proposed split
+3,500 / 2,500 / 2,000 / 1,000 / 1,000. Zama may adjust based on quality.
+**→ Playing for a top-3 finish.**
+
+**Environment:** BNB Smart Chain **testnet** (chainId 97) — no mainnet, no
+real funds, faucet tBNB only. Hard requirement; satisfied.
+
+**Naming note:** "Zaku" is close to sponsor "Zama" — always write it as
+*"Zaku — built on Zama Protocol"* so no judge wonders about official status.
+
+## Target user
+
+**Nigerian P2P crypto traders** — Nigeria is Africa's biggest P2P crypto
+market, and every order book in it is public.
+
+The problem: visible liquidity gets hunted. Scammers target visible size,
+competitors undercut your price, and your position — the one thing that
+should be yours — is on display for the whole market. Traders already work
+around it with half-masked amounts and burner habits; the market punishes
+anyone who shows their hand.
+
+## The build
+
+A **bilateral dark pool**: sealed two-sided quotes in, one number out.
+
+1. **Quote (sealed):** trader A submits an encrypted price (and side/size
+   as encrypted state) for the naira/USDT pair. Trader B submits theirs.
+   Both are `euint` inputs — never in the clear, not even to the operator.
+2. **Match (computed in FHE):** the contract checks for price overlap
+   (buyer max ≥ seller min) **entirely on ciphertext** — FHE comparison +
+   `select`. Result: `matched?` as an encrypted boolean.
+3. **Reveal (minimal):** if matched, decrypt **the fill price only** (e.g.
+   the overlap midpoint). Neither side's original quote, limit, or size is
+   ever published. If not matched: both quotes stay sealed, no leak.
+4. **Settle:** the fill executes through a confidential amount path (see
+   ⚠️ note) so the trade size doesn't re-leak what the quote hid.
+
+**The agent:** Zaku's trading agent places and tracks quotes on the trader's
+behind — submits encrypted inputs, watches for match verdicts, reports
+*"filled at X"* to its owner only. The agent never needs the counterparty's
+number, and the chain never publishes either.
+
+**One-line pitch:** *The dark pool where your book stays yours — sealed
+quotes, encrypted matching, one number revealed: the fill.*
+
+**Scope discipline:** bilateral matching ONLY — two quotes, one verdict.
+No order book, no multi-party auction, no matching engine. A book is a
+different (heavier) project and this plan refuses it. (Upgrade ladder exists
+as stretch goals only if Phases 1–3 finish early: bilateral → batch crossing
+→ full book.)
+
+## MEV & front-running — the claim, and its limits
+
+**Claim (safe, true):** Zaku eliminates *intent leakage* — the root cause of
+the MEV that actually hits P2P traders. A quote never exists in plaintext,
+so it cannot be front-run, sniped, or cherry-picked.
+
+**Does NOT claim:** full "MEV solved." What remains, documented honestly in
+the threat model:
+
+1. **Ordering/validator MEV** — existence and timing of a Zaku tx are
+   visible; a sequencer can choose inclusion order. FHE hides contents, not
+   existence.
+2. **Post-fill reaction** — anything observable at settlement can be
+   reacted to by fast observers.
+3. **Statistical correlation** — timing, addresses, block patterns across
+   fills.
+4. **Out-of-scope mempool** — Zaku does not protect the user's *other* BSC
+   transactions (approvals, bridges, wallet moves).
+
+**Why this framing wins:** "root cause" shows mechanism-level understanding;
+the limits beat maps straight onto the confidentiality-design criterion
+(answers "what still leaks" with specifics); honesty about limits scores
+above overclaiming.
+
+### Phase 2 investigation item (evidence for the above)
+
+Document precisely what a **settled confidential fill leaks on BSC testnet**:
+event topics, encrypted-blob presence, gas patterns. This is the evidence
+for the MEV section — do not write claims without it.
+
+### Agent mandate — signed exact terms (added Dec 17)
+
+Inspired by the Airwallex Agentic Banking Hackathon winners (Dan Kim,
+Dec 15): *"1-cent change voids approval."*
+
+- Trader signs an **EIP-712 message over exact quote terms**: pair, side,
+  price, size, expiry.
+- The agent may only submit a quote matching that signature
+  **byte-for-byte** — any alteration invalidates it before anything hits
+  chain. No signature → no quote.
+- Two properties, one feature: **FHE hides the terms, the signature binds
+  them** — *encrypted but committed.*
+- Serves as the **agent prompt-injection defense**: an injected instruction
+  cannot produce a valid signed quote. Note this in the threat model's
+  agent section.
+- Cost: ~1 day (EIP-712 + `ecrecover`), no FHE complexity. Phase 1 if
+  core matching is green, else early Phase 2. **Cut it first if behind.**
+- Write-up/video framing: *"Airwallex's agentic-finance judges concluded
+  humans must control intent, state and spend policy — Zaku adds the
+  dimension they didn't cover: intent privacy."*
+
+## Why confidentiality is essential (the track's key question)
+
+Remove FHE and Zaku collapses: a "dark pool" with public quotes is just an
+order book, and a private quote table with public settlement amounts leaks
+the trade on the fill block. Encryption is load-bearing at **both** ends —
+quote and size. That's the "essential, not bolted-on" test, answered.
+
+## Judging rubric → evidence
+
+| Criterion | Evidence |
+|---|---|
+| Use case | Nigeria = Africa's top P2P market; visible-book predation is a lived trader complaint; write-up names the user and the leak |
+| Confidentiality design | `docs/THREAT-MODEL.md` — encrypted at rest: quotes/sizes; encrypted in motion: settlement amount; who can decrypt: counterparties → fill price only, owner → own fills; what still leaks: tx existence, timing, participant addresses, "a match happened". **Includes an explicit MEV & front-running section** (see below) |
+| End-to-end functionality | Full flow on BSC testnet + live web demo: two quotes → match verdict → fill → settlement |
+| User experience | One flow: connect → quote (encrypted in UI) → wait → "FILLED @ rate" tape; observer view shows nothing |
+| Mainnet readiness | Clean tested documented code + path-to-production (BSC mainnet FHEVM stack exists — same code, config change) |
+
+## Submission checklist (all required)
+
+- [ ] Functioning **BSC testnet** deployment + live web demo
+- [ ] Smart contract + frontend code + clear project documentation
+- [ ] 3-minute video pitch
+- [ ] X thread **or** article introducing the project
+- [ ] The four standard HackQuest links (repo, app site, X post, video)
+
+## Hard facts (read before coding)
+
+Sources: docs.zama.org (chains-and-rpc, foundry quickstart) and the HackQuest
+track page, read 2026-12-15.
+
+### ⚠️ Settlement must not re-leak (read first)
+
+Hiding the *quote* while settling on a plain ERC-20 transfers a public
+amount — the trade leaks on the fill block anyway. Therefore settlement must
+go through a **confidential amount path** on testnet:
+
+- Confidential token registry: `0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43`
+- **`cUSDCMock`: `0xbD875FBC6048461f703691793049Da082CeF9e78`** ← settlement token
+- `USDCMock` (public reference): `0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc`
+
+Naira has no on-chain testnet asset — the **NGN leg is represented as a
+quoted price rate** (USDT-per-NGN or NGN-per-USDT as encrypted integer
+scaled by a fixed precision, e.g. 1e6). The demo trades *rates*, which is
+what a P2P desk actually negotiates. Say this plainly in the write-up.
+
+If cUSDCMock fights us: fall back to FHE-wrapped amounts over USDCMock and
+document the compromise honestly.
+
+### Testnet stack — `testnet` group, alias `bnb_smart_chain_testnet`, chainId 97
+
+Relayer: `https://relayer.testnet.zama.org`
+
+| Field | Address |
+|---|---|
+| acl | `0x9Adac873Ae2f737AF011f0778305Cff0B220ac36` |
+| fhevmExecutor | `0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08` |
+| inputVerifier | `0xDd378841F0125656b97818d9d371e1027Df4c424` |
+| kmsVerifier | `0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB` |
+| protocolConfig | `0xC320dd3d4e15D8E4c20dff42fE09Aa936A88b3ED` |
+| decryption | `0x5D8BD78e2ea6bbE41f26dFe9fdaEAa349e077478` |
+| inputVerification | `0x483b9dE06E4E4C7D35CCf5837A1668487406D955` |
+
+BSC mainnet FHEVM stack exists (`mainnet`/`bnb_smart_chain`, chainId 56) —
+cite in "mainnet readiness", do not deploy to it.
+
+### Toolchain (Foundry quickstart — pinned versions matter)
+
+- solc **0.8.24**, evm `cancun`
+- `forge install foundry-rs/forge-std@v1.11.0`
+- `forge install confidential-token-association/encrypted-types@v0.4.0`
+- `forge install fhevm-forge=zama-ai/fhevm-forge@v0.14.1`
+- `forge soldeer install @fhevm-solidity~0.14.9` (**last** — ordering matters)
+- `remappings.txt`: forge-std, encrypted-types (single line!), @fhevm/solidity, @fhevm/forge
+- Pattern: `contract X is ZamaEthereumConfig`; quotes as `euint64` state;
+  inputs via `FHE.fromExternal(externalEuint, proof)`; overlap via
+  `FHE.ge/le` + `FHE.select` + `FHE.and`; permissions `FHE.allowThis` /
+  `FHE.allow(addr, handle)`; decrypt fill price **selectively** to the two
+  counterparties only — never `makePubliclyDecryptable` for fill data
+- Tests: `TestFhevm` — `encryptUint64(...)`, `decryptPublic(...)`, local
+  in-memory stack: full suite runs with **zero network** (`forge test`)
+
+### Templates & resources
+
+- Foundry template: github.com/zama-ai/fhevm-foundry-template
+- Hardhat template: github.com/zama-ai/fhevm-hardhat-template
+- Zama SDK: docs.zama.org/protocol/sdk · OpenZeppelin Confidential Contracts
+- **Zama Skills for coding agents:** github.com/zama-ai/skills
+- Goldsky guide: indexing confidential transfers
+- Agent-ready docs: `llms.txt` / `llms-full.txt`, GitBook MCP,
+  ask-endpoint — `GET docs.zama.org/protocol/<page>.md?ask=<q>&goal=<g>`
+
+### Dates that matter
+
+| When (UTC) | What |
+|---|---|
+| **Today** | **Register for Zama office hours → luma.com/zama-bnb-workshop** (Luma doesn't remind unregistered guests — do it before this session ends) |
+| Dec 22 2026, 10:00 | **Zama developer office hours.** Bring: cUSDCMock mechanics + FHE comparison/`select` on quotes questions |
+| Jan 15 2027, 23:59 | Submissions close |
+| Jan 22 2027, 23:59 | Judging ends |
+
+## Phases
+
+### ✅ PHASE 1 — CORE CONTRACT (2026-12-17)
+
+- **`src/ZakuPool.sol`** written: `submitQuote` (side/price/size all FHE-encrypted,
+  `FHE.fromExternal` proofs bind inputs to sender; `FHE.allowThis` for persistence),
+  `cancelQuote` (public flag — documented leak), `matchQuotes` (permissionless,
+  fully on-ciphertext: select on encrypted side → buyer/seller price assignment →
+  `ge` overlap + `xor` sides-differ → `and` verdict; fill = midpoint, size = min,
+  zeroed via `select` when no match; **selective `FHE.allow` to the two makers only**;
+  self-match blocked, expiry checked, both quotes consumed).
+- **Build gotchas fixed:**
+  - stack-too-deep at match push → split FHE computation into `_computeFill()` private helper
+  - `via_ir = true` **crashes solc** on this machine (exit 0xc00000fd stack overflow) —
+    do NOT enable via-ir; `optimizer = true, optimizer_runs = 200` + helper split is the fix
+- **`test/ZakuPool.t.sol`: 10 tests, all PASS** (local stack, ~0.5s):
+  1. overlapping BUY(100)/SELL(90) → match, fillPrice=95 (midpoint), fillSize=6 (min),
+     **decryptable by both makers** (private-key decrypt overload)
+  2. non-overlapping (80 < 90) → verdict=false, fill zeroed
+  3. same-side (BUY/BUY) → verdict=false
+  4. **third party (charlie) cannot decrypt** verdict/fillPrice/fillSize — low-level
+     self-call wrapper pattern (`extDecrypt*`), because `vm.expectRevert` attaches to
+     the wrong external call inside the decrypt pipeline
+  5. **fill not publicly decryptable** (`decryptPublic` fails — no `makePubliclyDecryptable`)
+  6. cancelled quote cannot match (Inactive)
+  7. self-match reverts (SelfMatch)
+  8. expired quote cannot match (Expired)
+  9. submit with past expiry reverts (InvalidQuote)
+  10. cancel by non-maker reverts (NotMaker)
+- **Full suite 12/12 PASS** (Counter + ZakuPool + Fork, ~2min — fork dominates)
+- Decrypt pattern: use `decrypt(handle, contract, uint256 privateKey)` overload with
+  `makeAddrAndKey` keys — the `walletLabel` overload derives keys differently and is
+  ambiguous; ebool/euint64 handles extracted via `ebool.unwrap` / `euint64.unwrap`
+  for the low-level wrappers.
+
+
+### ✅ PHASE 2 — PARTIAL (2026-12-17, in progress)
+
+Done so far (all before the Dec 24 window):
+
+- **LIVE ON CHAIN 97 (2026-12-18):** `ZakuPool` deployed at
+  `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` (mandate build; supersedes
+  the day's first deploy `0x8A2CC…` at the pre-mandate code). Gotcha: EIP-1559 txs sat
+  unmined in the public mempool (signed at 1 wei, then even at 3 gwei) —
+  `--legacy --gas-price 3000000000` includes instantly; use that flag for
+  all broadcasts on this endpoint.
+- **Full browser E2E through the real UI (2026-12-18), two wallets, live
+  chain:** seal BUY (A) + seal SELL (B) @1,612.40 ×100 → match on ciphertext
+  → buyer reveal `FILLED @ 1,612.40 · 100.00 USDT` (EIP-712 permit) →
+  observer `ACCESS DENIED` → seller reveal → **SETTLE** (mint+approve+wrap →
+  `ACL.allow(fill, token)` → `confidentialTransfer`, tx mined, tape row shows
+  SETTLED). Signer = injected test-harness EIP-1193 provider (real local
+  testnet keys, real txs); MetaMask is the human path.
+  Harness lives in `demo/public/harness/` (gitignored).
+- **Signed mandate (§7) SHIPPED (2026-12-18):** `submitQuoteFor(maker,
+  side, price, size, inputProof, expiry, mandateSig)` — EIP-712
+  `QuoteMandate(maker, side, price, size, expiry)` under domain (Zaku, 1,
+  chainId, pool), inline low-s ECDSA, one-digest-one-quote replay guard,
+  submit-only agent authority (cancel stays maker-only), `QuoteSubmittedFor`
+  event. 8 new tests in `test/ZakuMandate.t.sol` (valid relay, tampered
+  expiry/handle, wrong signer, garbage sig, replay, agent-cannot-cancel,
+  fill-ACL-to-maker). Key mechanic: the input proof verifies against
+  `msg.sender`, so the maker encrypts bound to the agent's address — only
+  that agent can relay, and only with the maker's signature. Previously the
+  "cut first" item — built while ahead of schedule.
+
+- **`script/Deploy.s.sol`** — deploys ZakuPool, reads `ZAKU_PK` from .env.
+  **Dry-run SIMULATION COMPLETE on chain 97** (real BSC testnet fork,
+  constructor resolves ZamaBscConfig, ~1.64M gas ≈ 1.6e-12 BNB). Broadcast
+  blocked only on tBNB balance (faucet = manual captcha, one drip covers
+  thousands of txs). Command:
+  `forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast`
+- **`test/ZakuPoolFork.t.sol` — full-flow E2E on the LIVE BSC testnet FHEVM
+  stack, 2 tests PASS (~90s):** buy/sell overlap → match → fill 95/6
+  decryptable by both makers; third party denied verdict AND price;
+  non-crossing quotes → verdict false + fill zeroed.
+  **Proves on the real protocol:** one SDK-format input proof covers all
+  three encrypted inputs through the real input verifier; selective ACL
+  grants hold on the real ACL contract. This was the last big pre-deploy risk.
+- **`test/SettleFork.t.sol` — settlement E2E on the LIVE stack, 2 tests
+  PASS:** seller ACL re-grant (`ACL.allow(fillHandle, CUSDC)`) →
+  `confidentialTransfer(buyer, fillSize)` → post-transfer balances decrypt
+  to buyer=6 / seller=94; `test_thirdPartyCannotSpendFill` denies a
+  non-holder (expectRevert). Root-caused a nasty bug during this: the real
+  `confidentialTransfer` returns a **handle**, not a `bool` — an interface
+  declaring `returns (bool)` reverts with empty data right after the call
+  (solc ABI validation); fixed in the interface, documented in THREAT-MODEL §6.
+- **Full suite 24/24 PASS** (Counter 1 + ZakuPool 10 + Fork 1 + ZakuPoolFork 2 + SettleFork 2 + Mandate 8), `--threads 1`.
+- **`submitQuote` signature changed** to single `bytes inputProof` covering
+  side+price+size — the standard Zama SDK shape (one proof per encrypt call);
+  tests updated to `encryptValues(tvBool, tvUint64, tvUint64, ...)` + `EncryptedInput`
+  accessors (`externalEboolAt(0)` etc.; `using ... for ... global`, no extra import).
+- **Demo app `demo/` (Vite + TS, vanilla):**
+  - deps: `@zama-fhe/sdk@3.9.2` + `viem@2.58` (npm; one transient TLS retry)
+  - `npm run build` green (tsc + vite); dev server loads with **zero console errors**
+  - flow: connect (chain-97 switch/add) → seal quote (browser-side `sdk.encrypt`
+    ebool+2×euint64 → `submitQuote`) → permissionless match → tape **REVEAL**
+    (`sdk.decryption.decryptValues`, EIP-712 permit on first click) →
+    **SETTLE** (seller only: mint+approve+wrap → `ACL.allow(fill, token)` →
+    `confidentialTransfer(buyer, fill)` — all four txs, amount never in
+    calldata; button appears on the seller's tape row after reveal) →
+    **observer view** (public surface = handles/addresses/timing only) +
+    `decryptPublicValues` attempt on a fill handle → expected ACCESS DENIED
+  - side map kept in localStorage (the side is ciphertext on-chain; the
+    browser that sealed it remembers it)
+  - COOP/COEP headers in vite.config for multi-threaded WASM; deploy banner
+    shows faucet address until `VITE_ZAKU_ADDRESS` is set
+  - SDK gotchas learned: chain preset `bscTestnet` from `@zama-fhe/sdk/chains`
+    (includes relayer + contract addresses, testnet relayer needs no key),
+    `web()` relayer in browser, `MemoryStorage`, guard `sdk.signer`
+- **Faucet page source scanned:** bnbchain.org faucet links out to
+  chainstack + quicknode faucets — both are JS apps with no open API.
+  Manual captcha remains the one human step.
+
+Remaining in Phase 2: **tBNB drip → broadcast deploy → set
+`VITE_ZAKU_ADDRESS` → browser E2E with a real wallet** (seal → match →
+reveal → observer) → record demo/video material. Signed mandate (EIP-712
+agent binding) next after that, cut first if behind.
+
+
+
+- Foundry 1.9.0 pre-installed; project skeleton at repo root (`src/`, `test/`, `lib/`)
+- All deps pinned per plan: forge-std **v1.11.0**, encrypted-types **v0.4.0**,
+  fhevm-forge **v0.14.1**, @fhevm-solidity **0.14.9** (soldeer; needed 3 tries —
+  transient S3/DNS failures, just retry)
+- **Counter test green** (local in-memory FHEVM stack, zero network)
+- **Fork test green** — real BSC testnet fork (chainId 97, block 148905503),
+  FHE round-trip against live stack, `acl.code.length > 0` verified
+  (`test/Fork.t.sol`)
+- **RPC persisted** in `foundry.toml [rpc_endpoints]` →
+  `https://bsc-testnet-rpc.publicnode.com` (free, no key; the built-in default
+  is Ankr's *keyed* endpoint and fails auth — use the config one, no env var needed)
+- **⚠️ Gotcha found & fixed:** the Zama quickstart's `ZamaEthereumConfig` base
+  **reverts `ZamaProtocolUnsupported()` on chainId 97**. Our contracts must
+  inherit **`ZamaBscConfig`** (supports 56 + 97 + 31337). `src/Counter.sol`
+  documents this. Any future contract inherits ZamaBscConfig.
+- **cUSDCMock mechanics (the flagged risk) — RESOLVED:**
+  - It's a **wrapper** over public `USDCMock` `0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc`
+    (6 decimals, symbol USDCMock)
+  - Underlying is **freely mintable**: `mint(address,uint256)` = `0x40c10f19`
+    succeeds on testnet (no auth revert)
+  - Flow: mint underlying → SDK `shield(amount)` (approve+wrap automatic) →
+    `confidentialTransfer(to, amount)` (SDK encrypts the amount) — via Zama SDK
+    `bscTestnet` preset, hosted relayer needs no API key
+  - Plain Solidity `balanceOf`/`totalSupply` on cUSDCMock **revert by design**;
+    read via SDK `balanceOf()` (EIP-712 permit) or `confidentialBalanceOf()`
+  - Source: docs.zama.org ask-endpoint, 2026-12-17
+- **Build account:** `0x444aD85b5388fb5DF7fa0518d83b579fc7f162d9`, key in
+  `.env` (gitignored, line 18 of .gitignore). Balance **0 tBNB** — faucet is a
+  captcha web form (manual): bnbchain.org/en/testnet-faucet. **Needed before
+  Phase 1 deploy, not before Phase 1 coding.** Never reuse this key elsewhere.
+
+| # | Window | Done when |
+|---|---|---|
+| 0 | Dec 16–18 | Foundry + fhevm-forge installed; quickstart Counter test green locally; faucet tBNB; `fhevm.createSelectFork(bnb_smart_chain_testnet)` works; **cUSDCMock mechanics understood** (mint? encrypted balance API?) |
+| 1 | Dec 19–23 | Core contract: two encrypted quotes → FHE overlap → `matched?` → selective fill-price decryption, tests green; office hours Dec 22 with concrete questions |
+| 2 | Dec 24 – Jan 2 | Deploy to BSC testnet + web demo: two-quote flow, agent submits quotes, owner tape shows "FILLED @ rate", **observer view shows nothing** |
+| 3 | Jan 3–9 | Tests hardened, `docs/THREAT-MODEL.md` (**must contain the MEV & front-running section** with Phase 2 evidence), `docs/JUDGING.md` rubric map, README with reproducible run |
+| 4 | Jan 10–15 | 3-min video, X thread, write-up; **submit by Jan 13** — two days buffer |
+
+### Video beat sheet (draft)
+
+1. Hook: side-by-side — a public P2P order book (your price hunted by scammers) vs Zaku
+2. Two traders quote — UI shows ciphertext going in, not numbers
+3. Agent submits on behalf of owner
+4. FHE match verdict → "FILLED @ 1,612.40" to the pair only
+5. Observer view: txs, addresses, **zero prices**
+6. What stays private / what still leaks (honesty beat — judges reward this)
+
+## Fallbacks
+
+- **If cUSDCMock fights us in Phase 1:** FHE-wrapped settlement over
+  USDCMock, documented honestly — the quote-hiding core still stands.
+- **If FHEVM testnet tooling breaks:** local/`anvil` cleartext stack keeps
+  tests running. Never fake output — document failures honestly.
+- **If the approach collapses after Phase 1:** Hinkal ($2,500) or AnomaPay
+  ($10,000, welcomes LLM-assisted + non-code) stay open until Jan 15.
+
+## Workspace rules
+
+- New repo in this folder; **no git remote / push / repo creation until
+  explicitly told.**
+- No faked states, no invented tool output — ever.
+- Start the build in a **fresh session**; this PLAN.md is the handoff.
+- Short, simple copy for forms and descriptions.
+- Do not reference other projects in this workspace in any public material
+  (submission, write-up, X post, video).
