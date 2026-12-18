@@ -116,8 +116,14 @@ contract ZakuMandateTest is TestFhevm {
             uint64(block.timestamp + 1 hours)
         );
 
-        // permissionless match
+        // permissionless match — reveals nothing on its own
         pool.matchQuotes(buyId, sellId);
+
+        // consent-to-open: both makers must reveal before anything decrypts
+        vm.prank(maker);
+        pool.reveal(0);
+        vm.prank(bob);
+        pool.reveal(0);
 
         // fill decrypts to the maker (the pair), never to the agent or others
         (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(0);

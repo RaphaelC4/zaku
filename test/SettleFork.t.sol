@@ -31,9 +31,9 @@ interface IACL {
     function isAllowed(bytes32 handle, address account) external view returns (bool);
 }
 
-/// @notice Phase 2 settlement gate: after a match, the seller moves the
-///         EXACT fill-size ciphertext to the buyer through cUSDCMock.
-///         No plaintext amount ever appears in any transaction.
+/// @notice Phase 2 settlement gate: after both makers open a match, the
+///         seller moves the EXACT fill-size ciphertext to the buyer through
+///         cUSDCMock. No plaintext amount ever appears in any transaction.
 ///
 ///         Open question this test answers empirically (office-hours
 ///         candidate): does the wrapper need its own ACL grant on the
@@ -97,6 +97,12 @@ contract SettleForkTest is TestFhevm {
         uint256 buyId = _submit(buyer, true, 100, 6);
         uint256 sellId = _submit(seller, false, 90, 6);
         pool.matchQuotes(buyId, sellId);
+        // consent-to-open: both makers reveal — only then is fillSize
+        // granted to them (and the seller can re-grant it for settlement)
+        vm.prank(buyer);
+        pool.reveal(0);
+        vm.prank(seller);
+        pool.reveal(0);
         (,,,, fillSize) = pool.getMatch(0);
     }
 
@@ -114,11 +120,11 @@ contract SettleForkTest is TestFhevm {
 
         // The wrapper computes on fillSize, so the wrapper needs its own ACL
         // grant. The ACL allows any address already on the handle to re-grant
-        // it (ACL.allow: `isAllowed(handle, msg.sender)`), and matchQuotes
-        // granted the seller — so the seller authorizes the settlement token,
-        // one line, no pool involvement. This grant is persistent and visible
-        // (an Allowed event): it reveals that handle H is now spendable by the
-        // token, not what H is worth.
+        // it (ACL.allow: `isAllowed(handle, msg.sender)`), and reveal() —
+        // consent-to-open — granted the seller — so the seller authorizes
+        // the settlement token, one line, no pool involvement. This grant is
+        // persistent and visible (an Allowed event): it reveals that handle H
+        // is now spendable by the token, not what H is worth.
         bytes32 fillHandle = euint64.unwrap(fillSize);
         assertFalse(IACL(ACL).isAllowed(fillHandle, CUSDC), "token not allowed yet");
         vm.prank(seller);

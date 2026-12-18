@@ -9,7 +9,8 @@ import {ZakuPool} from "../src/ZakuPool.sol";
 
 /// @notice Phase 2 gate: the complete Zaku flow against the LIVE BSC testnet
 ///         FHEVM stack (fork) — two sealed quotes, match on ciphertext,
-///         selective fill decryption to the pair, denial to everyone else.
+///         consent-to-open reveal, selective fill decryption to the pair,
+///         denial to everyone else.
 ///
 ///         This is the pre-deployment E2E: it proves the single input proof
 ///         covers all three encrypted inputs through the real input verifier,
@@ -54,6 +55,18 @@ contract ZakuPoolForkTest is TestFhevm {
         return decrypt(euint64.wrap(handle), address(pool), pk);
     }
 
+    /// @dev Consent-to-open: both makers call reveal() — only then are the
+    ///      verdict and fill allowed to the pair (live-stack ACL check).
+    function _open(uint256 matchId) internal {
+        (uint256 quoteA, uint256 quoteB,,,) = pool.getMatch(matchId);
+        (address makerA,,,,,) = pool.getQuote(quoteA);
+        (address makerB,,,,,) = pool.getQuote(quoteB);
+        vm.prank(makerA);
+        pool.reveal(matchId);
+        vm.prank(makerB);
+        pool.reveal(matchId);
+    }
+
     function test_fullFlowOnLiveBscTestnetStack() public {
         _setupForkAndActors();
 
@@ -61,11 +74,19 @@ contract ZakuPoolForkTest is TestFhevm {
         uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
         uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
 
-        // permissionless match (charlie pokes it)
+        // permissionless match (charlie pokes it) — reveals nothing
         vm.prank(charlie);
         pool.matchQuotes(buyId, sellId);
 
         (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(0);
+
+        // consent-to-open on the LIVE stack: even alice cannot decrypt
+        // before both makers reveal (anti-pinging, real ACL contract)
+        (bool okPre,) = address(this)
+            .call(abi.encodeWithSignature("extDecryptEbool(bytes32,uint256)", ebool.unwrap(matched), alicePk));
+        assertFalse(okPre, "sealed until both reveal (live stack)");
+
+        _open(0);
 
         // both counterparties decrypt the same fill: midpoint 95, size 6
         assertTrue(decrypt(matched, address(pool), alicePk), "alice should see match");
@@ -90,10 +111,11 @@ contract ZakuPoolForkTest is TestFhevm {
         _setupForkAndActors();
 
         // buy at 80 < sell at 90 → no overlap; fill must decrypt to zero for
-        // the pair (the verdict itself is still false, and still sealed to them)
+        // the pair after both open it (the verdict itself is still false)
         uint256 buyId = _submit(alice, true, 80, 10, 1 hours);
         uint256 sellId = _submit(bob, false, 90, 5, 1 hours);
         pool.matchQuotes(buyId, sellId);
+        _open(0);
 
         (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(0);
         assertFalse(decrypt(matched, address(pool), alicePk), "no overlap");

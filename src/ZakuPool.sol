@@ -7,17 +7,19 @@ import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 /// @title ZakuPool — bilateral dark pool with sealed quotes (BSC testnet).
 ///
 /// @notice Two traders submit sealed quotes: side, price and size are all
-///         FHE-encrypted. The match check runs entirely on ciphertext; the
-///         only values ever decrypted are the verdict, fill price and fill
-///         size, and only to the two counterparties.
+///         FHE-encrypted. The match check runs entirely on ciphertext, and
+///         nothing decrypts at match time: the verdict and fill stay sealed
+///         until BOTH makers call reveal() — consent-to-open. Only then are
+///         the verdict, fill price and fill size allowed to the pair.
 ///
 ///         Public by design (documented leaks — see docs/THREAT-MODEL.md):
 ///         - participant addresses, quote existence and timing
-///         - "a match happened" (event + consumed flags)
+///         - "a match was attempted" (event; the verdict stays sealed)
+///         - reveal requests and opened matches (post-consent)
 ///         - cancellation
 ///
-///         Never public: side, price, size, matched verdict, fill price,
-///         fill size.
+///         Never public: side, price, size, remaining, matched verdict,
+///         fill price, fill size — until both makers open the match.
 ///
 /// @dev    Inherits ZamaBscConfig (chainId 56/97/31337), NOT
 ///         ZamaEthereumConfig — the Ethereum base reverts on chainId 97.
@@ -25,22 +27,28 @@ contract ZakuPool is ZamaBscConfig {
     struct Quote {
         address maker;
         uint64 expiry;
-        bool active;
+        bool active; // maker-controlled: cancel only (matching never flips it)
         ebool side; // true = BUY, encrypted
         euint64 price; // encrypted
-        euint64 size; // encrypted
+        euint64 remaining; // encrypted remaining size; consumed on open
     }
 
     struct Match {
         uint256 quoteA;
         uint256 quoteB;
-        ebool matched;
+        ebool matched; // sealed until both makers reveal()
         euint64 fillPrice; // 0 when not matched
         euint64 fillSize; // 0 when not matched
     }
 
     Quote[] private _quotes;
     Match[] private _matches;
+
+    /// @dev Consent-to-open state: which maker has requested to open a
+    ///      match. The fill is allowed to the pair only once both flags
+    ///      are set. Public so counterparties (and the demo) can see a
+    ///      pending open request.
+    mapping(uint256 => mapping(address => bool)) public revealed;
 
     // --- signed mandate (agent path — see docs/THREAT-MODEL.md §7) ----------
     //
@@ -71,13 +79,15 @@ contract ZakuPool is ZamaBscConfig {
     event QuoteSubmittedFor(uint256 indexed quoteId, address indexed maker, address indexed agent, uint64 expiry);
     event QuoteCancelled(uint256 indexed quoteId);
     event MatchCreated(uint256 indexed matchId, uint256 indexed quoteA, uint256 indexed quoteB);
+    event RevealRequested(uint256 indexed matchId, address indexed maker);
+    event MatchOpened(uint256 indexed matchId);
 
     error InvalidQuote();
     error NotMaker();
     error SelfMatch();
     error Expired();
     error Inactive();
-    error NoMatch();
+    error AlreadyRevealed();
     error InvalidSignature();
     error MandateAlreadyUsed();
 
@@ -148,13 +158,16 @@ contract ZakuPool is ZamaBscConfig {
         euint64 z = FHE.fromExternal(size, inputProof);
 
         // Persistent contract ACL: required to read these handles in the
-        // later matchQuotes transaction.
+        // later matchQuotes transaction. The maker additionally keeps a
+        // read grant on their own remaining size — their own terms (the
+        // demo displays them on-chain); no third party gains anything.
         FHE.allowThis(s);
         FHE.allowThis(p);
         FHE.allowThis(z);
+        FHE.allow(z, maker);
 
         quoteId = _quotes.length;
-        _quotes.push(Quote({maker: maker, expiry: expiry, active: true, side: s, price: p, size: z}));
+        _quotes.push(Quote({maker: maker, expiry: expiry, active: true, side: s, price: p, remaining: z}));
         emit QuoteSubmitted(quoteId, maker, expiry);
     }
 
@@ -221,17 +234,22 @@ contract ZakuPool is ZamaBscConfig {
         emit QuoteCancelled(quoteId);
     }
 
-    /// @notice Match two quotes against each other — fully on ciphertext.
+    /// @notice Record a match attempt between two quotes — fully on
+    ///         ciphertext. Reveals NOTHING: the verdict and fill are sealed
+    ///         until both makers call reveal().
     ///
-    /// @dev    Permissionless: matching reveals nothing (the verdict is
-    ///         ACL'd to the two makers only). Self-matching is blocked to
-    ///         prevent wash trades.
+    /// @dev    Permissionless by design: anyone may pair quotes, but a
+    ///         forced pairing is harmless — the caller learns nothing and
+    ///         neither quote's public state changes (no burn: `active` only
+    ///         ever flips on cancel). Self-matching is blocked to prevent
+    ///         wash trades.
     ///
     ///         FHE logic:
     ///         - buyer/seller price assignment via select on encrypted side
     ///         - overlap = buyerPrice >= sellerPrice
     ///         - sides must differ (encrypted XOR)
-    ///         - fill = midpoint, size = min, both zeroed when no match
+    ///         - both quotes must still carry encrypted remaining size
+    ///         - fill = midpoint, size = min(remaining), zeroed when no match
     function matchQuotes(uint256 quoteIdA, uint256 quoteIdB) external returns (uint256 matchId) {
         if (quoteIdA == quoteIdB) revert InvalidQuote();
         Quote storage qa = _quotes[quoteIdA];
@@ -242,27 +260,81 @@ contract ZakuPool is ZamaBscConfig {
 
         (ebool matched, euint64 fillPrice, euint64 fillSize) = _computeFill(qa, qb);
 
-        // Selective disclosure: contract keeps state, the two makers may
-        // decrypt. Never makePubliclyDecryptable — that would leak the fill
-        // to the whole chain.
+        // The contract keeps the handles (needed in reveal()); NO maker
+        // grant happens here — that is exactly what makes a forced match
+        // harmless. Never makePubliclyDecryptable — that would leak the
+        // fill to the whole chain.
         FHE.allowThis(matched);
         FHE.allowThis(fillPrice);
         FHE.allowThis(fillSize);
-        FHE.allow(matched, qa.maker);
-        FHE.allow(matched, qb.maker);
-        FHE.allow(fillPrice, qa.maker);
-        FHE.allow(fillPrice, qb.maker);
-        FHE.allow(fillSize, qa.maker);
-        FHE.allow(fillSize, qb.maker);
-
-        qa.active = false;
-        qb.active = false;
 
         matchId = _matches.length;
         _matches.push(
             Match({quoteA: quoteIdA, quoteB: quoteIdB, matched: matched, fillPrice: fillPrice, fillSize: fillSize})
         );
         emit MatchCreated(matchId, quoteIdA, quoteIdB);
+    }
+
+    /// @notice Consent-to-open: both makers must call this before anything
+    ///         decrypts. The first call only records intent (public — the
+    ///         caller chose to reveal); when the second maker calls, the
+    ///         verdict and fill are allowed to both makers and each quote's
+    ///         encrypted remaining size is decremented.
+    ///
+    /// @dev    This is the anti-pinging control: anyone can force a match
+    ///         attempt, but a forced pair learns NOTHING — not even the
+    ///         side — until the victim chooses to open it, seeing the
+    ///         counterparty's address in MatchCreated first. Informed
+    ///         consent, on-chain, per match.
+    function reveal(uint256 matchId) external {
+        Match storage m = _matches[matchId];
+        Quote storage qa = _quotes[m.quoteA];
+        Quote storage qb = _quotes[m.quoteB];
+
+        bool isA = msg.sender == qa.maker;
+        bool isB = msg.sender == qb.maker;
+        if (!isA && !isB) revert NotMaker();
+        if (revealed[matchId][msg.sender]) revert AlreadyRevealed();
+        revealed[matchId][msg.sender] = true;
+        emit RevealRequested(matchId, msg.sender);
+
+        address other = isA ? qb.maker : qa.maker;
+        if (!revealed[matchId][other]) return;
+
+        // Both consented: selective disclosure to the pair. Never
+        // makePubliclyDecryptable.
+        FHE.allow(m.matched, qa.maker);
+        FHE.allow(m.matched, qb.maker);
+        FHE.allow(m.fillPrice, qa.maker);
+        FHE.allow(m.fillPrice, qb.maker);
+        FHE.allow(m.fillSize, qa.maker);
+        FHE.allow(m.fillSize, qb.maker);
+
+        // Consume the fill from each quote's encrypted remaining size.
+        // Saturating: a fill larger than what is left consumes nothing, so
+        // a stale pending match cannot over-spend an already-consumed quote.
+        qa.remaining = _consumeRemaining(qa.remaining, m.fillSize, qa.maker);
+        qb.remaining = _consumeRemaining(qb.remaining, m.fillSize, qb.maker);
+
+        emit MatchOpened(matchId);
+    }
+
+    /// @dev remaining -= fill, never below zero. Clamp the fill first,
+    ///      then subtract — FHE.sub is modular, so the clamp must happen
+    ///      before it. The new handle is re-granted to the contract (future
+    ///      matches read it) and to the maker (their own remaining view).
+    function _consumeRemaining(euint64 remaining, euint64 fill, address maker) private returns (euint64) {
+        euint64 clamped = FHE.select(FHE.le(fill, remaining), fill, FHE.asEuint64(0));
+        euint64 afterFill = FHE.sub(remaining, clamped);
+        FHE.allowThis(afterFill);
+        FHE.allow(afterFill, maker);
+        return afterFill;
+    }
+
+    /// @dev Both quotes must still carry encrypted size — a fully consumed
+    ///      quote can never match again (keeps pending-match replay inert).
+    function _bothRemaining(Quote storage qa, Quote storage qb) private returns (ebool) {
+        return FHE.and(FHE.gt(qa.remaining, FHE.asEuint64(0)), FHE.gt(qb.remaining, FHE.asEuint64(0)));
     }
 
     /// @dev    All-ciphertext match computation, split out of matchQuotes to
@@ -273,7 +345,8 @@ contract ZakuPool is ZamaBscConfig {
     ///         - buyer/seller price assignment via select on encrypted side
     ///         - overlap = buyerPrice >= sellerPrice
     ///         - sides must differ (encrypted XOR)
-    ///         - fill = midpoint, size = min, both zeroed when no match
+    ///         - both quotes must still carry encrypted remaining size
+    ///         - fill = midpoint, size = min(remaining), zeroed when no match
     function _computeFill(Quote storage qa, Quote storage qb)
         private
         returns (ebool matched, euint64 fillPrice, euint64 fillSize)
@@ -283,12 +356,12 @@ contract ZakuPool is ZamaBscConfig {
         euint64 sellerPrice = FHE.select(aIsBuy, qb.price, qa.price);
         ebool overlap = FHE.ge(buyerPrice, sellerPrice);
         ebool sidesDiffer = FHE.xor(aIsBuy, qb.side);
-        matched = FHE.and(sidesDiffer, overlap);
+        matched = FHE.and(FHE.and(sidesDiffer, overlap), _bothRemaining(qa, qb));
 
         euint64 midpoint = FHE.div(FHE.add(buyerPrice, sellerPrice), uint64(2));
         fillPrice = FHE.select(matched, midpoint, FHE.asEuint64(0));
 
-        euint64 smallerSize = FHE.select(FHE.le(qa.size, qb.size), qa.size, qb.size);
+        euint64 smallerSize = FHE.select(FHE.le(qa.remaining, qb.remaining), qa.remaining, qb.remaining);
         fillSize = FHE.select(matched, smallerSize, FHE.asEuint64(0));
     }
 
@@ -302,14 +375,15 @@ contract ZakuPool is ZamaBscConfig {
         return _matches.length;
     }
 
-    /// @notice Handles only — decryption is ACL-gated per reader.
+    /// @notice Handles only — decryption is ACL-gated per reader. The maker
+    ///         holds a read grant on their own remaining size.
     function getQuote(uint256 quoteId)
         external
         view
-        returns (address maker, uint64 expiry, bool active, ebool side, euint64 price, euint64 size)
+        returns (address maker, uint64 expiry, bool active, ebool side, euint64 price, euint64 remaining)
     {
         Quote storage q = _quotes[quoteId];
-        return (q.maker, q.expiry, q.active, q.side, q.price, q.size);
+        return (q.maker, q.expiry, q.active, q.side, q.price, q.remaining);
     }
 
     /// @notice Handles only — fill values decrypt for makers alone.

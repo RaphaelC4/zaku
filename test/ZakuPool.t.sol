@@ -6,8 +6,12 @@ import {EncryptedInput} from "@fhevm/forge/LibEncryptedInput.sol";
 import {ebool, euint64, externalEbool, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {ZakuPool} from "../src/ZakuPool.sol";
 
-/// @notice Phase 1 gate: encrypted quotes → FHE overlap → selective fill
-///         decryption (two counterparties only).
+/// @notice Phase 1 gate: encrypted quotes → FHE overlap → consent-to-open
+///         reveal → selective fill decryption (two counterparties only).
+///
+///         v2: matchQuotes reveals NOTHING and burns NOTHING. The verdict
+///         and fill decrypt only after BOTH makers call reveal() — the
+///         anti-pinging control (see docs/THREAT-MODEL.md §4.3/§8).
 contract ZakuPoolTest is TestFhevm {
     ZakuPool internal pool;
 
@@ -41,6 +45,18 @@ contract ZakuPoolTest is TestFhevm {
         );
     }
 
+    /// @dev Consent-to-open: both makers call reveal(). Only after the
+    ///      second call are the verdict and fill allowed to the pair.
+    function _open(uint256 matchId) internal {
+        (uint256 quoteA, uint256 quoteB,,,) = pool.getMatch(matchId);
+        (address makerA,,,,,) = pool.getQuote(quoteA);
+        (address makerB,,,,,) = pool.getQuote(quoteB);
+        vm.prank(makerA);
+        pool.reveal(matchId);
+        vm.prank(makerB);
+        pool.reveal(matchId);
+    }
+
     /// @dev External wrappers so negative tests can use a low-level call:
     ///      any revert anywhere in the frame surfaces as ok=false, instead
     ///      of vm.expectRevert attaching to the wrong external call inside
@@ -57,7 +73,7 @@ contract ZakuPoolTest is TestFhevm {
         return decryptPublic(euint64.wrap(handle));
     }
 
-    // --- positive: overlap matches ------------------------------------------
+    // --- positive: overlap matches after consent ----------------------------
 
     function test_overlappingBuySell_matchAtMidpoint() public {
         // alice buys at up to 100, size 10; bob sells at 90, size 6 → overlap
@@ -70,6 +86,14 @@ contract ZakuPoolTest is TestFhevm {
 
         (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(0);
 
+        // consent-to-open: before both makers reveal, even the MAKERS
+        // cannot decrypt — a forced match extracts nothing
+        (bool ok,) = address(this)
+            .call(abi.encodeWithSignature("extDecryptEbool(bytes32,uint256)", ebool.unwrap(matched), alicePk));
+        assertFalse(ok, "sealed until both reveal");
+
+        _open(0);
+
         // both counterparties see the same fill: midpoint (100+90)/2 = 95,
         // size = min(10,6) = 6
         assertTrue(decrypt(matched, address(pool), alicePk), "alice should see match");
@@ -80,11 +104,18 @@ contract ZakuPoolTest is TestFhevm {
         assertEq(decrypt(fillPrice, address(pool), bobPk), 95, "bob fill price");
         assertEq(decrypt(fillSize, address(pool), bobPk), 6, "bob fill size");
 
-        // both quotes consumed
+        // no burn: matching never flips active — only the maker's cancel does
         (,, bool activeA,,,) = pool.getQuote(buyId);
         (,, bool activeB,,,) = pool.getQuote(sellId);
-        assertFalse(activeA, "buy quote consumed");
-        assertFalse(activeB, "sell quote consumed");
+        assertTrue(activeA, "buy quote still active");
+        assertTrue(activeB, "sell quote still active");
+
+        // opening consumed the fill from each encrypted remaining size:
+        // alice 10-6=4, bob 6-6=0
+        (,,,,, euint64 remA) = pool.getQuote(buyId);
+        (,,,,, euint64 remB) = pool.getQuote(sellId);
+        assertEq(decrypt(remA, address(pool), alicePk), 4, "alice remaining after fill");
+        assertEq(decrypt(remB, address(pool), bobPk), 0, "bob remaining after fill");
     }
 
     // --- negative: no overlap -----------------------------------------------
@@ -94,11 +125,20 @@ contract ZakuPoolTest is TestFhevm {
         uint256 buyId = _submit(alice, true, 80, 10, 1 hours);
         uint256 sellId = _submit(bob, false, 90, 5, 1 hours);
         pool.matchQuotes(buyId, sellId);
+        _open(0);
 
         (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(0);
         assertFalse(decrypt(matched, address(pool), alicePk), "no overlap");
         assertEq(decrypt(fillPrice, address(pool), alicePk), 0, "fill price zeroed");
         assertEq(decrypt(fillSize, address(pool), alicePk), 0, "fill size zeroed");
+
+        // a failed match consumes nothing: both quotes survive intact
+        (,, bool activeA,,,) = pool.getQuote(buyId);
+        (,, bool activeB,,,) = pool.getQuote(sellId);
+        assertTrue(activeA, "buy survives failed match");
+        assertTrue(activeB, "sell survives failed match");
+        (,,,,, euint64 remA) = pool.getQuote(buyId);
+        assertEq(decrypt(remA, address(pool), alicePk), 10, "remaining untouched");
     }
 
     function test_sameSide_noMatch() public {
@@ -106,6 +146,7 @@ contract ZakuPoolTest is TestFhevm {
         uint256 idA = _submit(alice, true, 100, 10, 1 hours);
         uint256 idB = _submit(bob, true, 120, 10, 1 hours);
         pool.matchQuotes(idA, idB);
+        _open(0);
 
         (,, ebool matched, euint64 fillPrice,) = pool.getMatch(0);
         assertFalse(decrypt(matched, address(pool), alicePk), "same side");
@@ -118,6 +159,7 @@ contract ZakuPoolTest is TestFhevm {
         uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
         uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
         pool.matchQuotes(buyId, sellId);
+        _open(0);
 
         (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(0);
 
@@ -139,6 +181,7 @@ contract ZakuPoolTest is TestFhevm {
         uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
         uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
         pool.matchQuotes(buyId, sellId);
+        _open(0);
 
         (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(0);
 
@@ -154,6 +197,154 @@ contract ZakuPoolTest is TestFhevm {
         (ok,) = address(this)
             .call(abi.encodeWithSignature("extDecryptEbool(bytes32,uint256)", ebool.unwrap(matched), charliePk));
         assertFalse(ok, "verdict must not be publicly visible to third party");
+    }
+
+    // --- consent-to-open: the anti-pinging control --------------------------
+
+    function test_forcedMatch_revealsNothingUntilBothOpen() public {
+        // the review's attack shape: anyone pairs a victim's quote with
+        // theirs — nothing may decrypt, and no public state may change
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+
+        vm.prank(charlie);
+        uint256 matchId = pool.matchQuotes(buyId, sellId);
+
+        (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(matchId);
+
+        // not even the makers can decrypt before both reveal
+        (bool ok,) = address(this)
+            .call(abi.encodeWithSignature("extDecryptEbool(bytes32,uint256)", ebool.unwrap(matched), alicePk));
+        assertFalse(ok, "victim sealed before consent");
+
+        // and the attacker (charlie, the matcher) learns nothing either
+        (ok,) = address(this)
+            .call(abi.encodeWithSignature("extDecryptUint64(bytes32,uint256)", euint64.unwrap(fillPrice), charliePk));
+        assertFalse(ok, "attacker learns no price");
+
+        (ok,) = address(this)
+            .call(abi.encodeWithSignature("extDecryptUint64(bytes32,uint256)", euint64.unwrap(fillSize), charliePk));
+        assertFalse(ok, "attacker learns no size");
+
+        // no public state changed: neither quote burned, nobody consented
+        (,, bool activeA,,,) = pool.getQuote(buyId);
+        (,, bool activeB,,,) = pool.getQuote(sellId);
+        assertTrue(activeA, "no burn: buy still active");
+        assertTrue(activeB, "no burn: sell still active");
+        assertFalse(pool.revealed(matchId, alice), "victim never consented");
+        assertFalse(pool.revealed(matchId, bob), "counterparty never consented");
+    }
+
+    function test_revealRequiresBothMakers() public {
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+
+        // alice alone: records intent (public), verdict stays sealed
+        vm.prank(alice);
+        pool.reveal(0);
+        assertTrue(pool.revealed(0, alice), "alice's request recorded");
+        assertFalse(pool.revealed(0, bob), "bob has not consented");
+
+        (,, ebool matched,,) = pool.getMatch(0);
+        (bool ok,) = address(this)
+            .call(abi.encodeWithSignature("extDecryptEbool(bytes32,uint256)", ebool.unwrap(matched), alicePk));
+        assertFalse(ok, "still sealed after one-sided reveal");
+
+        // second maker completes the open → now the pair can decrypt
+        vm.prank(bob);
+        pool.reveal(0);
+        assertTrue(decrypt(matched, address(pool), alicePk), "open after both");
+        assertTrue(decrypt(matched, address(pool), bobPk), "open for bob too");
+    }
+
+    function test_doubleRevealReverts() public {
+        _submit(alice, true, 100, 10, 1 hours);
+        _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(0, 1);
+
+        vm.prank(alice);
+        pool.reveal(0);
+
+        vm.prank(alice);
+        vm.expectRevert(ZakuPool.AlreadyRevealed.selector);
+        pool.reveal(0);
+    }
+
+    function test_nonMakerRevealReverts() public {
+        _submit(alice, true, 100, 10, 1 hours);
+        _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(0, 1);
+
+        vm.prank(charlie);
+        vm.expectRevert(ZakuPool.NotMaker.selector);
+        pool.reveal(0);
+    }
+
+    // --- remaining size: consumption / partial fills / inert consumed -------
+
+    function test_consumedQuoteCannotMatchAgain() public {
+        // bob's quote is fully consumed (remaining 0) after the first open —
+        // a second match on the same pair decrypts to no-match even though
+        // the quote is still active (matching never burns, consumption gates)
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+        _open(0);
+
+        pool.matchQuotes(buyId, sellId);
+        _open(1);
+
+        (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(1);
+        assertFalse(decrypt(matched, address(pool), alicePk), "consumed quote cannot match");
+        assertEq(decrypt(fillPrice, address(pool), alicePk), 0, "no fill price");
+        assertEq(decrypt(fillSize, address(pool), alicePk), 0, "no fill size");
+    }
+
+    function test_partialFill_remainingDecrements() public {
+        // alice buys 10, bob sells 6 → alice keeps 4, bob is done
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+        _open(0);
+
+        (,,,,, euint64 remA) = pool.getQuote(buyId);
+        assertEq(decrypt(remA, address(pool), alicePk), 4, "alice keeps 4 after first fill");
+
+        // charlie sells 5 against alice's leftover 4 → fill = min(4,5) = 4
+        uint256 sell2 = _submit(charlie, false, 80, 5, 1 hours);
+        pool.matchQuotes(buyId, sell2);
+        _open(1);
+
+        (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(1);
+        assertTrue(decrypt(matched, address(pool), alicePk), "second leg matches");
+        assertEq(decrypt(fillPrice, address(pool), alicePk), 90, "midpoint (100+80)/2");
+        assertEq(decrypt(fillSize, address(pool), alicePk), 4, "min(4,5)");
+
+        (,,,,, euint64 remA2) = pool.getQuote(buyId);
+        (,,,,, euint64 remC) = pool.getQuote(sell2);
+        assertEq(decrypt(remA2, address(pool), alicePk), 0, "alice fully filled");
+        assertEq(decrypt(remC, address(pool), charliePk), 1, "charlie keeps 1");
+    }
+
+    function test_failedMatch_quotesSurviveForRealCounterparty() public {
+        // non-crossing pair burns nothing — both quotes stay matchable
+        uint256 buyId = _submit(alice, true, 80, 10, 1 hours); // buy ≤ 80
+        uint256 sellId = _submit(bob, false, 90, 5, 1 hours); // sell ≥ 90 → no cross
+        pool.matchQuotes(buyId, sellId);
+        _open(0);
+        (,, ebool m0,,) = pool.getMatch(0);
+        assertFalse(decrypt(m0, address(pool), alicePk), "no cross");
+
+        // a real counterparty crosses alice's surviving quote
+        uint256 sell2 = _submit(bob, false, 70, 3, 1 hours);
+        pool.matchQuotes(buyId, sell2);
+        _open(1);
+
+        (,, ebool m1, euint64 fp1, euint64 fs1) = pool.getMatch(1);
+        assertTrue(decrypt(m1, address(pool), alicePk), "quote survived the failed match");
+        assertEq(decrypt(fp1, address(pool), alicePk), 75, "midpoint (80+70)/2");
+        assertEq(decrypt(fs1, address(pool), alicePk), 3, "min(10,3)");
     }
 
     // --- lifecycle: cancel / self / expiry ----------------------------------
