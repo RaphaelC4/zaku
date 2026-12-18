@@ -1,0 +1,212 @@
+<!doctype html>
+<!-- Zaku — designed film scenes (hook / agent / honesty / end).
+     Same tokens as the product UI. 1920x1080, hash-routed:
+       cards.html#hook | #agent | #honesty | #end
+     Each scene plays its animation on load; recorded to webm by record_cards.js. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>ZAKU — scenes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+<style>
+:root {
+  --bg: #08090a; --panel: #0e1012; --panel-2: #121417;
+  --line: #23262b; --line-bright: #33373e;
+  --text: #e8e9eb; --muted: #8b9098; --faint: #565b63;
+  --accent: #c8ff00; --danger: #ff4d4d;
+  --buy: #35d07f; --sell: #ff7a59;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --display: "Space Grotesk", var(--mono);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--mono); }
+.scene { position: absolute; inset: 0; display: none; padding: 90px 120px; }
+.scene.active { display: flex; flex-direction: column; justify-content: center; }
+
+.kicker { font-size: 20px; letter-spacing: .32em; color: var(--faint); text-transform: uppercase; margin-bottom: 28px; }
+.kicker b { color: var(--accent); font-weight: 500; }
+
+/* ---------- hook: public book -> ciphertext ---------- */
+#hook { gap: 44px; }
+.hook-title { font-family: var(--display); font-size: 64px; font-weight: 700; line-height: 1.12; max-width: 1500px;
+  opacity: 0; transform: translateY(26px); animation: rise .7s cubic-bezier(.2,.7,.2,1) .15s forwards; }
+.hook-title em { font-style: normal; color: var(--danger); }
+.boards { display: grid; grid-template-columns: 1fr 92px 1fr; align-items: stretch; gap: 0; }
+.board { background: var(--panel); border: 1px solid var(--line); padding: 30px 34px; min-height: 420px; }
+.board h3 { font-size: 17px; letter-spacing: .22em; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
+.board .sub { font-size: 14px; color: var(--faint); margin-bottom: 22px; }
+.row { display: flex; justify-content: space-between; align-items: center; padding: 17px 18px; border: 1px solid var(--line);
+  background: var(--panel-2); margin-bottom: 12px; font-size: 21px; opacity: 0; transform: translateX(-18px); }
+.row .px { color: var(--buy); }
+.row .sz { color: var(--muted); }
+.row .hx { color: var(--text); letter-spacing: .04em; }
+#hook .row { animation: rowin .5s cubic-bezier(.2,.7,.2,1) forwards; }
+#hook .row:nth-child(4) { animation-delay: .45s; } #hook .row:nth-child(5) { animation-delay: .75s; } #hook .row:nth-child(6) { animation-delay: 1.05s; }
+.boards .mid { display: flex; align-items: center; justify-content: center; }
+.arrow { font-size: 44px; color: var(--faint); opacity: 0; animation: fadein .4s ease 2.6s forwards; }
+.watching { display: flex; align-items: center; gap: 10px; color: var(--danger); font-size: 16px; margin-top: 18px;
+  opacity: 0; animation: fadein .4s ease 1.5s forwards; }
+.watching .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); animation: blink 1s steps(2) infinite; }
+.right-board .row { opacity: 0; transform: translateY(14px); animation: rise .45s cubic-bezier(.2,.9,.3,1.25) forwards; }
+.right-board .row:nth-child(4) { animation-delay: 3.0s; } .right-board .row:nth-child(5) { animation-delay: 3.25s; } .right-board .row:nth-child(6) { animation-delay: 3.5s; }
+.right-board { border-color: var(--line-bright); }
+.right-board h3 b { color: var(--accent); font-weight: 500; }
+.scan { position: absolute; left: 0; top: 0; width: 100%; height: 3px; background: linear-gradient(90deg, transparent, var(--danger), transparent);
+  opacity: 0; animation: scan 1.1s ease-in 1.9s forwards; }
+
+/* ---------- agent: signature binds ---------- */
+#agent { align-items: center; text-align: center; gap: 40px; }
+.agent-title { font-family: var(--display); font-size: 58px; font-weight: 700; opacity: 0; transform: translateY(26px);
+  animation: rise .7s cubic-bezier(.2,.7,.2,1) .15s forwards; }
+.mandate { width: 1180px; background: var(--panel); border: 1px solid var(--line-bright); padding: 40px 52px; text-align: left;
+  opacity: 0; transform: translateY(26px); animation: rise .7s cubic-bezier(.2,.7,.2,1) .45s forwards; position: relative; }
+.mandate .mrow { display: flex; justify-content: space-between; font-size: 24px; padding: 15px 0; border-bottom: 1px solid var(--line); }
+.mandate .mrow:last-of-type { border-bottom: 0; }
+.mandate .k { color: var(--muted); } .mandate .v { color: var(--text); }
+.mandate .sig { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--line-bright); font-size: 17px; color: var(--faint);
+  word-break: break-all; line-height: 1.7; }
+.mandate .sig b { color: var(--accent); font-weight: 500; }
+.tamper { position: absolute; inset: 0; background: rgba(8,9,10,.86); display: flex; flex-direction: column; gap: 18px;
+  align-items: center; justify-content: center; opacity: 0; animation: fadein .18s steps(2) 5.2s forwards; }
+.tamper .stamp { font-family: var(--display); font-size: 74px; font-weight: 700; color: var(--danger); letter-spacing: .06em;
+  border: 4px solid var(--danger); padding: 18px 44px; transform: rotate(-4deg) scale(2.4); animation: stamp .28s cubic-bezier(.2,.9,.3,1) 5.35s forwards; }
+.tamper .why { font-size: 22px; color: var(--muted); opacity: 0; animation: fadein .3s ease 5.7s forwards; }
+.agent-note { font-size: 20px; color: var(--muted); opacity: 0; animation: fadein .5s ease 1.1s forwards; }
+.agent-note b { color: var(--text); font-weight: 500; }
+
+/* ---------- honesty: two columns ---------- */
+#honesty { gap: 40px; }
+.honesty-title { font-family: var(--display); font-size: 58px; font-weight: 700; opacity: 0; transform: translateY(26px);
+  animation: rise .7s cubic-bezier(.2,.7,.2,1) .15s forwards; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; }
+.col { background: var(--panel); border: 1px solid var(--line); padding: 40px 44px; min-height: 470px; }
+.col h3 { font-size: 19px; letter-spacing: .2em; font-weight: 500; margin-bottom: 26px; color: var(--muted); }
+.col.priv h3 { color: var(--buy); }
+.col li { list-style: none; font-size: 30px; padding: 17px 0; border-bottom: 1px solid var(--line); display: flex; gap: 18px; align-items: baseline;
+  opacity: 0; transform: translateY(12px); animation: rise .45s cubic-bezier(.2,.7,.2,1) forwards; }
+.col li .tick { color: var(--buy); font-size: 24px; }
+.col.pub li .tick { color: var(--faint); }
+.col.pub li { color: var(--muted); }
+#honesty .col li:nth-child(2) { animation-delay: .85s; } #honesty .col li:nth-child(3) { animation-delay: 1.25s; }
+#honesty .col li:nth-child(4) { animation-delay: 1.65s; } #honesty .col li:nth-child(5) { animation-delay: 2.05s; }
+.honesty-foot { font-size: 24px; color: var(--muted); opacity: 0; animation: fadein .5s ease 2.7s forwards; }
+.honesty-foot b { color: var(--accent); font-weight: 500; }
+
+/* ---------- end card ---------- */
+#end { align-items: center; justify-content: center; text-align: center; gap: 34px; }
+.wordmark { font-family: var(--display); font-size: 200px; font-weight: 700; letter-spacing: .18em; text-indent: .18em; line-height: 1;
+  opacity: 0; transform: scale(.94); animation: mark .9s cubic-bezier(.2,.7,.2,1) .3s forwards; }
+.hair { width: 0; height: 3px; background: var(--accent); animation: hair .8s cubic-bezier(.6,0,.2,1) .9s forwards; }
+.end-sub { font-size: 34px; color: var(--text); opacity: 0; animation: fadein .6s ease 1.5s forwards; }
+.end-sub b { color: var(--accent); font-weight: 500; }
+.end-addr { font-size: 22px; color: var(--muted); opacity: 0; animation: fadein .6s ease 2s forwards; }
+.end-foot { font-size: 18px; color: var(--faint); letter-spacing: .28em; text-transform: uppercase; opacity: 0; animation: fadein .6s ease 2.5s forwards; }
+
+@keyframes rise { to { opacity: 1; transform: none; } }
+@keyframes fadein { to { opacity: 1; } }
+@keyframes rowin { to { opacity: 1; transform: none; } }
+@keyframes blink { 50% { opacity: .2; } }
+@keyframes scan { 0% { opacity: 0; top: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; top: 100%; } }
+@keyframes stamp { to { transform: rotate(-4deg) scale(1); } }
+@keyframes mark { to { opacity: 1; transform: none; } }
+@keyframes hair { to { width: 620px; } }
+</style>
+</head>
+<body>
+
+<!-- 1 · HOOK -->
+<section class="scene" id="hook">
+  <div class="kicker">ZAKU · <b>SEALED QUOTES</b></div>
+  <div class="hook-title">On a public order book, your price isn't a secret.<br /><em>It's an invitation.</em></div>
+  <div class="boards">
+    <div class="board left-board">
+      <h3>PUBLIC BOOK</h3>
+      <div class="sub">everyone sees every line</div>
+      <div class="row"><span>BUY</span><span class="px">1,612.40</span><span class="sz">100.00 USDT</span></div>
+      <div class="row"><span>SELL</span><span class="px" style="color:var(--sell)">1,613.10</span><span class="sz">85.00 USDT</span></div>
+      <div class="row"><span>BUY</span><span class="px">1,611.95</span><span class="sz">240.00 USDT</span></div>
+      <div class="watching"><span class="dot"></span> 17 wallets watching this book</div>
+      <div class="scan"></div>
+    </div>
+    <div class="mid"><div class="arrow">→</div></div>
+    <div class="board right-board">
+      <h3>ZAKU <b>POOL</b></h3>
+      <div class="sub">ciphertext — side · price · size</div>
+      <div class="row"><span>0x7a0b…0000</span><span class="hx">0xfa1f…0500</span><span class="hx">0x4cec…0500</span></div>
+      <div class="row"><span>0xdd97…0000</span><span class="hx">0x4957…0500</span><span class="hx">0x5402…0500</span></div>
+      <div class="row"><span>0x1c4e…0000</span><span class="hx">0x9b20…0500</span><span class="hx">0x77aa…0500</span></div>
+      <div class="watching" style="color:var(--faint); animation-delay:4s"><span class="dot" style="background:var(--faint)"></span> …nothing to watch</div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 · AGENT -->
+<section class="scene" id="agent">
+  <div class="kicker">AGENT PATH · <b>EIP-712 MANDATE</b></div>
+  <div class="agent-title">Encrypted — but committed.</div>
+  <div class="agent-note">an agent can <b>relay</b> your quote. it cannot <b>alter</b> it.</div>
+  <div class="mandate">
+    <div class="mrow"><span class="k">maker</span><span class="v">0x444aD85b…f162d9</span></div>
+    <div class="mrow"><span class="k">side · price · size</span><span class="v">0x7a0b… · 0xfa1f… · 0x4cec…</span></div>
+    <div class="mrow"><span class="k">expiry</span><span class="v">18/12/2026 04:00:52 UTC</span></div>
+    <div class="sig">QuoteMandate(maker, side, price, size, expiry)<br />
+      digest <b>0x9f2c4a…e71b</b> · signed by maker</div>
+    <div class="tamper">
+      <div class="stamp">SIGNATURE VOID</div>
+      <div class="why">one byte changed — the mandate dies before it reaches the chain</div>
+    </div>
+  </div>
+</section>
+
+<!-- 8 · HONESTY -->
+<section class="scene" id="honesty">
+  <div class="kicker">THREAT MODEL · <b>THE FULL LEDGER</b></div>
+  <div class="honesty-title">Privacy you can verify.</div>
+  <div class="cols">
+    <ul class="col priv" style="padding:40px 44px; margin:0;">
+      <h3>NEVER PUBLIC</h3>
+      <li><span class="tick">✓</span> side</li>
+      <li><span class="tick">✓</span> price</li>
+      <li><span class="tick">✓</span> size</li>
+      <li><span class="tick">✓</span> match verdict</li>
+      <li><span class="tick">✓</span> fill price &amp; size</li>
+    </ul>
+    <ul class="col pub" style="padding:40px 44px; margin:0;">
+      <h3>PUBLIC BY DESIGN</h3>
+      <li><span class="tick">·</span> participant addresses</li>
+      <li><span class="tick">·</span> timing</li>
+      <li><span class="tick">·</span> that a match happened</li>
+      <li><span class="tick">·</span> cancellation</li>
+      <li style="border-bottom:0"><span class="tick">·</span> delegation event</li>
+    </ul>
+  </div>
+  <div class="honesty-foot">we state the leaks — <b>because a privacy claim you can't audit is just a promise.</b></div>
+</section>
+
+<!-- 9 · END -->
+<section class="scene" id="end">
+  <div class="wordmark">ZAKU</div>
+  <div class="hair"></div>
+  <div class="end-sub">built on <b>Zama Protocol</b> · bilateral dark pool for naira/USDT</div>
+  <div class="end-addr">BSC TESTNET · 0xd8C66bb145E86CdEa9bEEeC228740f229396e97e</div>
+  <div class="end-foot">testnet funds only</div>
+</section>
+
+<script>
+function activate() {
+  const id = (location.hash || "#hook").slice(1);
+  document.querySelectorAll(".scene").forEach((s) => s.classList.remove("active"));
+  const el = document.getElementById(id) || document.getElementById("hook");
+  el.classList.add("active");
+  // restart CSS animations
+  el.querySelectorAll("*").forEach((n) => { n.style.animation = "none"; void n.offsetHeight; n.style.animation = ""; });
+  el.style.animation = "none"; void el.offsetHeight; el.style.animation = "";
+}
+window.addEventListener("hashchange", activate);
+window.addEventListener("load", activate);
+activate();
+</script>
+</body>
+</html>
