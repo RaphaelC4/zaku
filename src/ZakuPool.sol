@@ -8,8 +8,8 @@ import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 ///
 /// @notice Two traders submit sealed quotes: side, price and size are all
 ///         FHE-encrypted. The match check runs entirely on ciphertext; the
-///         only value ever decrypted is the fill price, and only to the two
-///         counterparties.
+///         only values ever decrypted are the verdict, fill price and fill
+///         size, and only to the two counterparties.
 ///
 ///         Public by design (documented leaks — see docs/THREAT-MODEL.md):
 ///         - participant addresses, quote existence and timing

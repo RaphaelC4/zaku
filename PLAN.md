@@ -204,7 +204,7 @@ cite in "mainnet readiness", do not deploy to it.
 
 | When (UTC) | What |
 |---|---|
-| **Today** | **Register for Zama office hours → luma.com/zama-bnb-workshop** (Luma doesn't remind unregistered guests — do it before this session ends) |
+| **Today** | **Register for Zama office hours → luma.com/zama-bnb-workshop** |
 | Dec 22 2026, 10:00 | **Zama developer office hours.** Bring: cUSDCMock mechanics + FHE comparison/`select` on quotes questions |
 | Jan 15 2027, 23:59 | Submissions close |
 | Jan 22 2027, 23:59 | Judging ends |
@@ -356,10 +356,6 @@ agent binding) next after that, cut first if behind.
   - Plain Solidity `balanceOf`/`totalSupply` on cUSDCMock **revert by design**;
     read via SDK `balanceOf()` (EIP-712 permit) or `confidentialBalanceOf()`
   - Source: docs.zama.org ask-endpoint, 2026-12-17
-- **Build account:** `0x444aD85b5388fb5DF7fa0518d83b579fc7f162d9`, key in
-  `.env` (gitignored, line 18 of .gitignore). Balance **0 tBNB** — faucet is a
-  captcha web form (manual): bnbchain.org/en/testnet-faucet. **Needed before
-  Phase 1 deploy, not before Phase 1 coding.** Never reuse this key elsewhere.
 
 | # | Window | Done when |
 |---|---|---|
@@ -377,22 +373,3 @@ agent binding) next after that, cut first if behind.
 4. FHE match verdict → "FILLED @ 1,612.40" to the pair only
 5. Observer view: txs, addresses, **zero prices**
 6. What stays private / what still leaks (honesty beat — judges reward this)
-
-## Fallbacks
-
-- **If cUSDCMock fights us in Phase 1:** FHE-wrapped settlement over
-  USDCMock, documented honestly — the quote-hiding core still stands.
-- **If FHEVM testnet tooling breaks:** local/`anvil` cleartext stack keeps
-  tests running. Never fake output — document failures honestly.
-- **If the approach collapses after Phase 1:** Hinkal ($2,500) or AnomaPay
-  ($10,000, welcomes LLM-assisted + non-code) stay open until Jan 15.
-
-## Workspace rules
-
-- New repo in this folder; **no git remote / push / repo creation until
-  explicitly told.**
-- No faked states, no invented tool output — ever.
-- Start the build in a **fresh session**; this PLAN.md is the handoff.
-- Short, simple copy for forms and descriptions.
-- Do not reference other projects in this workspace in any public material
-  (submission, write-up, X post, video).

@@ -399,7 +399,7 @@ async function onSettle(id: number): Promise<void> {
   }
 
   try {
-    log(`settlement: shielding ${fmtSize(rev.fillSize)} USDT into an encrypted balance…`);
+    log(`settlement: shielding ${fmtSize(rev.fillSize)} cUSDCMock into an encrypted balance…`);
     await shieldForSettlement(session, rev.fillSize);
     log("shielded — balance is a ciphertext handle now, not a number", "ok");
 

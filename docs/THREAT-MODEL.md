@@ -155,9 +155,9 @@ proven on the live stack:
   declaring `returns (bool)` passes solc but reverts with empty data at the
   first instruction after the call (solc's `word <= 1` ABI validation) —
   bisected and confirmed on-chain (`settle_v4..v7` traces).
-- The web demo currently reveals the fill *number*; the settlement step is
-  proven in tests and is the remaining demo wiring item. No submission claim
-  will say the demo settles until it does.
+- The web demo settles end-to-end with this exact path (seller: shield →
+  one ACL grant → `confidentialTransfer`), recorded in the submission film
+  and runnable against the live deployment.
 
 ## 7. Agent path (prompt-injection defense) — [DONE]
 

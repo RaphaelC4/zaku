@@ -8,8 +8,8 @@ Nigerian P2P traders quote on public order books, where visible size gets
 hunted — scammers target it, competitors undercut it. Zaku is a bilateral
 dark pool: side, price and size are **FHE-encrypted in the browser** before
 they touch the chain, the match check runs entirely on ciphertext, and the
-only value ever decrypted is the fill price — to the two counterparties,
-nobody else.
+only values ever decrypted are the match verdict, fill price and fill size
+— to the two counterparties, nobody else.
 
 ## How it works
 
@@ -130,7 +130,7 @@ No constructor arguments — `ZamaBscConfig` resolves the FHEVM stack from
 **Deployed 2026-12-18:** `ZakuPool` = `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e`
 (BSC testnet, chain 97) — includes the signed-mandate agent path
 (`submitQuoteFor`). Broadcast note: EIP-1559 txs sat unmined in the
-public mempool; `--legacy --gas-price 3000000000` includes immediately:
+public mempool; `--legacy --gas-price 3000000000` includes immediately.
 
 ## Demo
 
@@ -155,6 +155,9 @@ everyone else sees: addresses, timing, handles — and an
   can poke `matchQuotes`, but only the pair ever learns the result.
 - The NGN leg is an **encrypted quoted rate** (integer, 1e6 precision) —
   naira has no onchain testnet asset, and a P2P desk negotiates rates.
+- Settlement moves **`cUSDCMock`** (Zama's confidential USDC on testnet) —
+  the naira/USDT rate is the quoted term; the stablecoin leg uses the
+  confidential token that actually exists on testnet.
 - Public by design: participant addresses, quote/match existence and timing,
   cancellation, gas. See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for
   the full leak inventory including MEV limits.
