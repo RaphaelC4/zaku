@@ -96,6 +96,6 @@ step in plain language.
 | Live web demo | [DONE] pointed at deployed address, full 2-wallet E2E incl. settlement |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
-| 3-min video pitch | [NEXT] Phase 4 (beat sheet in `PLAN.md`) |
-| X thread / article | [NEXT] Phase 4 |
-| 4 HackQuest links (repo, app, X, video) | [NEXT] at submission |
+| 3-min video pitch | [DONE] 2:25, burned-in subtitles — https://youtu.be/OXxEGwESmAQ (uploaded 2026-12-18) |
+| X thread / article | [NEXT] Phase 4 — last content item |
+| 4 HackQuest links (repo, app, X, video) | [3/4] repo ✅ app ✅ video ✅ · X post pending |

@@ -128,11 +128,11 @@ quote and size. That's the "essential, not bolted-on" test, answered.
 
 ## Submission checklist (all required)
 
-- [ ] Functioning **BSC testnet** deployment + live web demo
-- [ ] Smart contract + frontend code + clear project documentation
-- [ ] 3-minute video pitch
+- [x] Functioning **BSC testnet** deployment + live web demo
+- [x] Smart contract + frontend code + clear project documentation
+- [x] 3-minute video pitch — https://youtu.be/OXxEGwESmAQ (2:25, uploaded 2026-12-18)
 - [ ] X thread **or** article introducing the project
-- [ ] The four standard HackQuest links (repo, app site, X post, video)
+- [ ] The four standard HackQuest links (repo ✅, app site ✅, X post ⏳, video ✅)
 
 ## Hard facts (read before coding)
 
