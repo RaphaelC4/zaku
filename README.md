@@ -127,10 +127,14 @@ forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast
 No constructor arguments — `ZamaBscConfig` resolves the FHEVM stack from
 `block.chainid`.
 
-**Deployed 2026-12-18:** `ZakuPool` = `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e`
-(BSC testnet, chain 97) — includes the signed-mandate agent path
-(`submitQuoteFor`). Broadcast note: EIP-1559 txs sat unmined in the
-public mempool; `--legacy --gas-price 3000000000` includes immediately.
+**Deployed 2026-12-18 (v2, consent-to-open):** `ZakuPool` =
+`0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` (BSC testnet, chain 97) —
+signed-mandate agent path (`submitQuoteFor`) plus reveal-gated fill: a
+match attempt decrypts nothing until both makers call `reveal`.
+v1 `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` remains on-chain,
+superseded. Broadcast note: EIP-1559 txs sat unmined in the
+public mempool; `--legacy --gas-price 3000000000` includes immediately
+(the v2 deploy went in at `2500000000`).
 
 ## Demo
 

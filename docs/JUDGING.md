@@ -39,15 +39,15 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 **Evidence:** tests + demo.
 
 **[DONE]**
-- Two sealed quotes → match on ciphertext → fill decrypts to the pair only:
-  `test_fullFlowOnLiveBscTestnetStack` (real BSC testnet FHEVM stack via
-  fork), 24/24 suite green.
+- Two sealed quotes → match on ciphertext → both makers reveal → fill
+  decrypts to the pair only: `test_fullFlowOnLiveBscTestnetStack` (real
+  BSC testnet FHEVM stack via fork), 31/31 suite green.
 - Settlement E2E on the live stack: `test_settlementOnLiveStack` — seller
   ACL re-grant → `confidentialTransfer` → balances decrypt to buyer=6,
   seller=94; `test_thirdPartyCannotSpendFill` denies a non-holder.
-- Deploy **live on chain 97**: `ZakuPool` = `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e`
-  (mandate build; supersedes the day's first deploy at `0x8A2C…`).
-  (`forge script script/Deploy.s.sol --broadcast`).
+- Deploy **live on chain 97**: `ZakuPool` = `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36`
+  (v2 consent-to-open build; supersedes v1 `0xd8C66…`, which stays on-chain).
+  (`forge script script/Deploy.s.sol --broadcast --legacy --gas-price …`).
 - Web demo: connect → seal → match → reveal → observer view,
   `npm run build` green, loads with zero console errors.
 - **Full browser E2E through the real UI, two wallets, live chain (2026-12-18):**
@@ -88,7 +88,7 @@ step in plain language.
 
 | Item | Status |
 |---|---|
-| BSC testnet deployment | [DONE] `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` on chain 97 (mandate build) |
+| BSC testnet deployment | [DONE] `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` on chain 97 (v2 consent-to-open) |
 | Live web demo | [DONE] pointed at deployed address, full 2-wallet E2E incl. settlement |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |

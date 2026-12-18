@@ -249,7 +249,12 @@ cite in "mainnet readiness", do not deploy to it.
 
 Done so far (all before the Dec 24 window):
 
-- **LIVE ON CHAIN 97 (2026-12-18):** `ZakuPool` deployed at
+- **V2 LIVE ON CHAIN 97 (2026-12-18):** consent-to-open build at
+  `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` — supersedes v1 (below);
+  v1 stays on-chain. Broadcast: `--legacy --gas-price 2500000000`,
+  effective 0.1 gwei, 1,777,341 gas, cost 0.000178 tBNB. All four suites
+  green against it (26 local + 5 fork = 31/31).
+- **V1 LIVE ON CHAIN 97 (2026-12-18):** `ZakuPool` deployed at
   `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` (mandate build; supersedes
   the day's first deploy `0x8A2CC…` at the pre-mandate code). Gotcha: EIP-1559 txs sat
   unmined in the public mempool (signed at 1 wei, then even at 3 gwei) —
