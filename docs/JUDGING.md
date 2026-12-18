@@ -93,7 +93,7 @@ step in plain language.
 | Item | Status |
 |---|---|
 | BSC testnet deployment | [DONE] `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` on chain 97 (v2 consent-to-open) |
-| Live web demo | [DONE] pointed at deployed address, full 2-wallet E2E incl. settlement |
+| Live web demo | [DONE] https://zaku-raphael-c4.vercel.app — pointed at deployed v2 address, full 2-wallet E2E incl. settlement |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
 | 3-min video pitch | [DONE] 2:25, burned-in subtitles — https://youtu.be/OXxEGwESmAQ (uploaded 2026-12-18) |

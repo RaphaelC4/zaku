@@ -2,6 +2,8 @@
 
 **Zaku — built on Zama Protocol** · BNB Smart Chain **testnet** (chainId 97) · Zama track, BNB Privacy Hackathon
 
+**Live demo:** https://zaku-raphael-c4.vercel.app · **Pitch video (2:25):** https://youtu.be/OXxEGwESmAQ
+
 Sealed quotes in. One number out. Nobody sees your book.
 
 Nigerian P2P traders quote on public order books, where visible size gets
@@ -145,6 +147,12 @@ public mempool; `--legacy --gas-price 3000000000` includes immediately
 (the v2 deploy went in at `2500000000`).
 
 ## Demo
+
+**Live:** https://zaku-raphael-c4.vercel.app — deployed pool, zero setup.
+Two wallets make the full flow (and the agent relay) possible; one wallet
+works too ("USE MY ADDRESS" in step 5).
+
+Run locally:
 
 ```shell
 cd demo
