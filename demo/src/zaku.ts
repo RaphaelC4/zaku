@@ -1,0 +1,408 @@
+// ZakuPool contract bindings: ABI, address, and the four operations the
+// demo performs (seal, match, read, reveal) plus the observer's failed
+// public-decryption attempt.
+
+import type { Session } from "./chain";
+
+export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+export const ZAKU_ADDRESS = (import.meta.env.VITE_ZAKU_ADDRESS as string | undefined ?? ZERO_ADDRESS) as `0x${string}`;
+
+export const isDeployed = ZAKU_ADDRESS.toLowerCase() !== ZERO_ADDRESS;
+
+// BSC testnet settlement stack (docs.zama.org/protocol/addresses)
+export const USDC_ADDRESS = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC" as const;
+export const CUSDC_ADDRESS = "0xbD875FBC6048461f703691793049Da082CeF9e78" as const;
+export const ACL_ADDRESS = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36" as const;
+
+export const ZAKU_ABI = [
+  {
+    type: "function",
+    name: "submitQuote",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "side", type: "bytes32" },
+      { name: "price", type: "bytes32" },
+      { name: "size", type: "bytes32" },
+      { name: "inputProof", type: "bytes" },
+      { name: "expiry", type: "uint64" },
+    ],
+    outputs: [{ name: "quoteId", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "cancelQuote",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "quoteId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "matchQuotes",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "quoteIdA", type: "uint256" },
+      { name: "quoteIdB", type: "uint256" },
+    ],
+    outputs: [{ name: "matchId", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "quoteCount",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "matchCount",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "getQuote",
+    stateMutability: "view",
+    inputs: [{ name: "quoteId", type: "uint256" }],
+    outputs: [
+      { name: "maker", type: "address" },
+      { name: "expiry", type: "uint64" },
+      { name: "active", type: "bool" },
+      { name: "side", type: "bytes32" },
+      { name: "price", type: "bytes32" },
+      { name: "size", type: "bytes32" },
+    ],
+  },
+  {
+    type: "function",
+    name: "getMatch",
+    stateMutability: "view",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [
+      { name: "quoteA", type: "uint256" },
+      { name: "quoteB", type: "uint256" },
+      { name: "matched", type: "bytes32" },
+      { name: "fillPrice", type: "bytes32" },
+      { name: "fillSize", type: "bytes32" },
+    ],
+  },
+] as const;
+
+// --- settlement ABIs ---------------------------------------------------------
+
+// Plain USDC mock: open mint (testnet), used to source the shield.
+export const USDC_ABI = [
+  {
+    type: "function",
+    name: "mint",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "approve",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+] as const;
+
+// Confidential USDC wrapper: shield into encrypted balances, then move a
+// ciphertext amount. NOTE: confidentialTransfer returns a handle (the
+// resulting balance ciphertext), NOT a bool.
+export const CUSDC_ABI = [
+  {
+    type: "function",
+    name: "wrap",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "confidentialTransfer",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "encryptedAmount", type: "bytes32" },
+    ],
+    outputs: [{ name: "", type: "bytes32" }],
+  },
+] as const;
+
+// FHE ACL: the seller re-grants the fill handle to the token (persistent,
+// public Allowed event — reveals *that* H is spendable, not what H is worth).
+export const ACL_ABI = [
+  {
+    type: "function",
+    name: "allow",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "handle", type: "bytes32" },
+      { name: "account", type: "address" },
+    ],
+    outputs: [],
+  },
+] as const;
+
+// --- read shapes ------------------------------------------------------------
+
+export interface QuoteRow {
+  id: number;
+  maker: `0x${string}`;
+  expiry: bigint;
+  active: boolean;
+  side: `0x${string}`;
+  price: `0x${string}`;
+  size: `0x${string}`;
+}
+
+export interface MatchRow {
+  id: number;
+  quoteA: number;
+  quoteB: number;
+  matched: `0x${string}`;
+  fillPrice: `0x${string}`;
+  fillSize: `0x${string}`;
+}
+
+// --- operations -------------------------------------------------------------
+
+/** Encrypt the three quote terms in-browser and submit them as one sealed quote. */
+export async function sealQuote(
+  session: Session,
+  side: "BUY" | "SELL",
+  rateScaled: bigint,
+  sizeScaled: bigint,
+  ttlSeconds: number,
+): Promise<`0x${string}`> {
+  const { encryptedValues, inputProof } = await session.sdk.encrypt({
+    values: [
+      { value: side === "BUY", type: "ebool" },
+      { value: rateScaled, type: "euint64" },
+      { value: sizeScaled, type: "euint64" },
+    ],
+    contractAddress: ZAKU_ADDRESS,
+    userAddress: session.account,
+  });
+
+  const expiry = BigInt(Math.floor(Date.now() / 1000) + ttlSeconds);
+
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "submitQuote",
+    args: [encryptedValues[0]!, encryptedValues[1]!, encryptedValues[2]!, inputProof, expiry],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Permissionless match — computes the verdict on ciphertext. */
+export async function runMatch(session: Session, idA: number, idB: number): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "matchQuotes",
+    args: [BigInt(idA), BigInt(idB)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+export async function cancelQuote(session: Session, id: number): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "cancelQuote",
+    args: [BigInt(id)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+export async function readQuote(session: Session, id: number): Promise<QuoteRow> {
+  const r = (await session.publicClient.readContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "getQuote",
+    args: [BigInt(id)],
+  })) as readonly [`0x${string}`, bigint, boolean, `0x${string}`, `0x${string}`, `0x${string}`];
+
+  return { id, maker: r[0], expiry: r[1], active: r[2], side: r[3], price: r[4], size: r[5] };
+}
+
+export async function readMatch(session: Session, id: number): Promise<MatchRow> {
+  const r = (await session.publicClient.readContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "getMatch",
+    args: [BigInt(id)],
+  })) as readonly [bigint, bigint, `0x${string}`, `0x${string}`, `0x${string}`];
+
+  return { id, quoteA: Number(r[0]), quoteB: Number(r[1]), matched: r[2], fillPrice: r[3], fillSize: r[4] };
+}
+
+export async function countQuotes(session: Session): Promise<number> {
+  return Number(
+    await session.publicClient.readContract({
+      address: ZAKU_ADDRESS,
+      abi: ZAKU_ABI,
+      functionName: "quoteCount",
+    }),
+  );
+}
+
+export async function countMatches(session: Session): Promise<number> {
+  return Number(
+    await session.publicClient.readContract({
+      address: ZAKU_ADDRESS,
+      abi: ZAKU_ABI,
+      functionName: "matchCount",
+    }),
+  );
+}
+
+export interface FillReveal {
+  matched: boolean;
+  fillPrice: bigint;
+  fillSize: bigint;
+}
+
+/**
+ * User-decrypt the match verdict + fill as the connected wallet.
+ * First call prompts an EIP-712 permit signature (explicit user action).
+ * Reverts if the wallet is not one of the two counterparties — which is
+ * exactly the access-control demo.
+ */
+export async function revealFill(session: Session, m: MatchRow): Promise<FillReveal> {
+  const decrypted = await session.sdk.decryption.decryptValues([
+    { encryptedValue: m.matched, contractAddress: ZAKU_ADDRESS },
+    { encryptedValue: m.fillPrice, contractAddress: ZAKU_ADDRESS },
+    { encryptedValue: m.fillSize, contractAddress: ZAKU_ADDRESS },
+  ]);
+
+  const rawMatched = decrypted[m.matched];
+  const rawPrice = decrypted[m.fillPrice];
+  const rawSize = decrypted[m.fillSize];
+
+  if (rawPrice === undefined || rawSize === undefined || rawMatched === undefined) {
+    throw new Error("relayer returned no cleartext for these handles");
+  }
+
+  return {
+    matched: rawMatched === true || rawMatched === 1n || rawMatched === "1",
+    fillPrice: BigInt(rawPrice as bigint),
+    fillSize: BigInt(rawSize as bigint),
+  };
+}
+
+/**
+ * Settlement (seller-side, three on-chain steps + one FHE grant):
+ *   1. mint + approve + wrap  → seller holds an encrypted balance ≥ fillSize
+ *   2. ACL.allow(fillHandle, token) → the wrapper may compute on the fill
+ *   3. confidentialTransfer(buyer, fillHandle) → ciphertext amount moves
+ * No plaintext amount appears in any transaction.
+ */
+export async function shieldForSettlement(session: Session, amount: bigint): Promise<void> {
+  const approveTx = await session.walletClient.writeContract({
+    address: USDC_ADDRESS,
+    abi: USDC_ABI,
+    functionName: "mint",
+    args: [session.account, amount],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+  await session.publicClient.waitForTransactionReceipt({ hash: approveTx });
+
+  const approveTx2 = await session.walletClient.writeContract({
+    address: USDC_ADDRESS,
+    abi: USDC_ABI,
+    functionName: "approve",
+    args: [CUSDC_ADDRESS, amount],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+  await session.publicClient.waitForTransactionReceipt({ hash: approveTx2 });
+
+  const wrapTx = await session.walletClient.writeContract({
+    address: CUSDC_ADDRESS,
+    abi: CUSDC_ABI,
+    functionName: "wrap",
+    args: [session.account, amount],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+  await session.publicClient.waitForTransactionReceipt({ hash: wrapTx });
+}
+
+/** Seller re-grants the fill handle to the settlement token (one ACL call). */
+export async function grantFillToToken(session: Session, fillHandle: `0x${string}`): Promise<`0x${string}`> {
+  const tx = await session.walletClient.writeContract({
+    address: ACL_ADDRESS,
+    abi: ACL_ABI,
+    functionName: "allow",
+    args: [fillHandle, CUSDC_ADDRESS],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+  await session.publicClient.waitForTransactionReceipt({ hash: tx });
+  return tx;
+}
+
+/** Seller moves the ciphertext fill to the buyer — amount never in calldata. */
+export async function settleFill(
+  session: Session,
+  buyer: `0x${string}`,
+  fillHandle: `0x${string}`,
+): Promise<`0x${string}`> {
+  const tx = await session.walletClient.writeContract({
+    address: CUSDC_ADDRESS,
+    abi: CUSDC_ABI,
+    functionName: "confidentialTransfer",
+    args: [buyer, fillHandle],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+  await session.publicClient.waitForTransactionReceipt({ hash: tx });
+  return tx;
+}
+
+/**
+ * What an observer gets: the same fill handle, decrypted through the PUBLIC
+ * path. Must fail — Zaku never calls makePubliclyDecryptable on fill data.
+ */
+export async function attemptObserverDecrypt(fillHandle: `0x${string}`): Promise<string> {
+  const { clearValues } = await windowObserverDecryptPublic(fillHandle);
+  const v = clearValues[fillHandle];
+  return `LEAK: ${v?.toString() ?? "?"}`;
+}
+
+// indirection so the import stays in chain-adjacent code only where needed
+async function windowObserverDecryptPublic(fillHandle: `0x${string}`) {
+  // lazily reuse the global session SDK set by main.ts
+  const sdk = getObserverSdk();
+  return sdk.decryption.decryptPublicValues([fillHandle]);
+}
+
+let _observerSdk: import("@zama-fhe/sdk").ZamaSDK | null = null;
+
+export function setObserverSdk(sdk: import("@zama-fhe/sdk").ZamaSDK): void {
+  _observerSdk = sdk;
+}
+
+function getObserverSdk(): import("@zama-fhe/sdk").ZamaSDK {
+  if (!_observerSdk) throw new Error("SDK not ready — connect a wallet first.");
+  return _observerSdk;
+}

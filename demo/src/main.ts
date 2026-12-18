@@ -1,0 +1,474 @@
+// ZAKU demo — one flow: connect → seal (encrypted in browser) → match on
+// ciphertext → tape reveals the fill to counterparties only → observer view
+// proves the public surface has zero prices.
+
+import "./style.css";
+import { connect, type Session } from "./chain";
+import {
+  ZAKU_ADDRESS,
+  ZERO_ADDRESS,
+  isDeployed,
+  sealQuote,
+  runMatch,
+  cancelQuote,
+  readQuote,
+  readMatch,
+  countQuotes,
+  countMatches,
+  revealFill,
+  attemptObserverDecrypt,
+  shieldForSettlement,
+  grantFillToToken,
+  settleFill,
+  setObserverSdk,
+  type QuoteRow,
+  type MatchRow,
+  type FillReveal,
+} from "./zaku";
+
+const BUILD_ACCOUNT = "0x444aD85b5388fb5DF7fa0518d83b579fc7f162d9";
+
+// --- dom --------------------------------------------------------------------
+
+const $ = <T extends HTMLElement>(sel: string): T => {
+  const el = document.querySelector<T>(sel);
+  if (!el) throw new Error(`missing element: ${sel}`);
+  return el;
+};
+
+const connectBtn = $<HTMLButtonElement>("#connectBtn");
+const accountBadge = $("#accountBadge");
+const balanceBadge = $("#balanceBadge");
+const deployBanner = $<HTMLElement>("#deployBanner");
+const deployAddr = $("#deployAddr");
+
+const sideBuy = $<HTMLButtonElement>("#sideBuy");
+const sideSell = $<HTMLButtonElement>("#sideSell");
+const rateInput = $<HTMLInputElement>("#rateInput");
+const sizeInput = $<HTMLInputElement>("#sizeInput");
+const ttlSelect = $<HTMLSelectElement>("#ttlSelect");
+const sealBtn = $<HTMLButtonElement>("#sealBtn");
+
+const matchA = $<HTMLInputElement>("#matchA");
+const matchB = $<HTMLInputElement>("#matchB");
+const matchBtn = $<HTMLButtonElement>("#matchBtn");
+
+const quoteList = $("#quoteList");
+const tapeList = $("#tapeList");
+const observerData = $("#observerData");
+const observerBtn = $<HTMLButtonElement>("#observerBtn");
+const observerResult = $("#observerResult");
+const logEl = $("#log");
+
+// --- state ------------------------------------------------------------------
+
+let session: Session | null = null;
+let side: "BUY" | "SELL" = "BUY";
+let quotes: QuoteRow[] = [];
+let matches: MatchRow[] = [];
+const reveals = new Map<number, FillReveal>();
+let refreshing = false;
+
+// --- utils ------------------------------------------------------------------
+
+function short(hex: string, chars = 6): string {
+  return hex.length <= chars * 2 + 2 ? hex : `${hex.slice(0, chars + 2)}…${hex.slice(-chars)}`;
+}
+
+function log(msg: string, kind: "ok" | "err" | "" = ""): void {
+  const time = new Date().toLocaleTimeString("en-GB");
+  const line = document.createElement("div");
+  const cls = kind ? ` class="${kind}"` : "";
+  line.innerHTML = `<span style="color:#565b63">${time}</span> <span${cls}>${msg}</span>`;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function errText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  return String(e);
+}
+
+function toScaled6(input: string, label: string): bigint {
+  const s = input.trim();
+  if (!/^\d+(\.\d+)?$/.test(s)) throw new Error(`${label}: enter a positive number`);
+  const [i, f = ""] = s.split(".");
+  const frac = `${f}000000`.slice(0, 6);
+  const v = BigInt(i) * 1_000_000n + BigInt(frac);
+  if (v === 0n) throw new Error(`${label}: must be greater than zero`);
+  return v;
+}
+
+function fmtRate(v: bigint): string {
+  return (Number(v) / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+}
+
+function fmtSize(v: bigint): string {
+  return (Number(v) / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+}
+
+function fmtExpiry(v: bigint): string {
+  return new Date(Number(v) * 1000).toLocaleString("en-GB", { hour12: false });
+}
+
+function isParty(q: QuoteRow | undefined): boolean {
+  return !!q && session !== null && q.maker.toLowerCase() === session.account.toLowerCase();
+}
+
+// Which side each quote was sealed with — recorded locally at seal time.
+// (The side itself is ciphertext on-chain; the demo knows it because the
+// demo sealed it. Two sealed quotes, two browsers/wallets: each browser
+// remembers its own.)
+const SIDES_KEY = "zaku.sides";
+
+function loadSides(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(SIDES_KEY) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function rememberSide(id: number, s: "BUY" | "SELL"): void {
+  const m = loadSides();
+  m[String(id)] = s;
+  localStorage.setItem(SIDES_KEY, JSON.stringify(m));
+}
+
+function sideOf(id: number): "BUY" | "SELL" | undefined {
+  return loadSides()[String(id)] as "BUY" | "SELL" | undefined;
+}
+
+function isSettled(id: number): boolean {
+  return localStorage.getItem(`zaku.settled.${id}`) === "1";
+}
+
+function markSettled(id: number): void {
+  localStorage.setItem(`zaku.settled.${id}`, "1");
+}
+
+// --- ui state ---------------------------------------------------------------
+
+function setSide(next: "BUY" | "SELL"): void {
+  side = next;
+  sideBuy.classList.toggle("active", side === "BUY");
+  sideSell.classList.toggle("active", side === "SELL");
+  sideBuy.setAttribute("aria-checked", String(side === "BUY"));
+  sideSell.setAttribute("aria-checked", String(side === "SELL"));
+}
+
+function updateButtons(): void {
+  const ready = session !== null && isDeployed;
+  sealBtn.disabled = !ready;
+  matchBtn.disabled = !ready;
+  observerBtn.disabled = !(session !== null && matches.length > 0);
+}
+
+// --- rendering --------------------------------------------------------------
+
+function renderQuotes(): void {
+  if (quotes.length === 0) {
+    quoteList.innerHTML = `<tr class="empty-row"><td colspan="6">no quotes yet — seal one</td></tr>`;
+    return;
+  }
+
+  quoteList.innerHTML = quotes
+    .map((q) => {
+      const mine = isParty(q);
+      const state = q.active
+        ? `<span class="state-active">SEALED</span>`
+        : `<span class="state-consumed">CONSUMED</span>`;
+      const cancelCell =
+        q.active && mine ? `<button class="btn btn-ghost" data-cancel="${q.id}">CANCEL</button>` : "";
+      const makerLabel = mine ? `<span class="mine">${short(q.maker)}</span>` : short(q.maker);
+      return `<tr>
+        <td class="mono-strong">#${q.id}</td>
+        <td>${makerLabel}</td>
+        <td>${fmtExpiry(q.expiry)}</td>
+        <td class="handle"><b>side</b> ${short(q.side, 4)} · <b>price</b> ${short(q.price, 4)} · <b>size</b> ${short(q.size, 4)}</td>
+        <td>${state}</td>
+        <td>${cancelCell}</td>
+      </tr>`;
+    })
+    .join("");
+
+  quoteList.querySelectorAll<HTMLButtonElement>("[data-cancel]").forEach((btn) => {
+    btn.addEventListener("click", () => onCancel(Number(btn.dataset.cancel)));
+  });
+}
+
+function renderTape(): void {
+  if (matches.length === 0) {
+    tapeList.innerHTML = `<div class="tape-empty">no matches yet — pair two quotes in step 2</div>`;
+    return;
+  }
+
+  tapeList.innerHTML = matches
+    .map((m) => {
+      const qa = quotes.find((q) => q.id === m.quoteA);
+      const qb = quotes.find((q) => q.id === m.quoteB);
+      const party = isParty(qa) || isParty(qb);
+      const rev = reveals.get(m.id);
+
+      let main: string;
+      let cls = "tape-row";
+      if (!rev) {
+        main = `<span class="tape-main">MATCH #${m.id} · Q#${m.quoteA} × Q#${m.quoteB} — <span class="tape-void">verdict sealed</span></span>`;
+      } else if (rev.matched) {
+        cls += " filled";
+        main = `<span class="tape-main"><span class="tape-fill">FILLED @ ${fmtRate(rev.fillPrice)}</span> · ${fmtSize(rev.fillSize)} USDT</span>`;
+      } else {
+        cls += " void";
+        main = `<span class="tape-main"><span class="tape-void">NO FILL — quotes did not cross</span></span>`;
+      }
+
+      const sub = `<span class="tape-sub">Q#${m.quoteA} ${qa ? short(qa.maker) : "?"} · Q#${m.quoteB} ${qb ? short(qb.maker) : "?"}${party ? " · you are a party" : ""}</span>`;
+
+      let action: string;
+      if (!rev) {
+        action = `<button class="btn btn-ghost" data-reveal="${m.id}">REVEAL FILL${party ? "" : " (you're not a party)"}</button>`;
+      } else if (rev.matched) {
+        const myQuote = isParty(qa) ? qa : isParty(qb) ? qb : undefined;
+        const seller = !!myQuote && sideOf(myQuote.id) === "SELL";
+        if (seller && isSettled(m.id)) {
+          action = `<span class="tape-void">SETTLED · ciphertext moved</span>`;
+        } else if (seller) {
+          action = `<button class="btn btn-ghost" data-settle="${m.id}">SETTLE (seller)</button>`;
+        } else {
+          action = "";
+        }
+      } else {
+        action = "";
+      }
+
+      return `<div class="${cls}"><div>${main}<br/>${sub}</div>${action}</div>`;
+    })
+    .join("");
+
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-reveal]").forEach((btn) => {
+    btn.addEventListener("click", () => onReveal(Number(btn.dataset.reveal)));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-settle]").forEach((btn) => {
+    btn.addEventListener("click", () => onSettle(Number(btn.dataset.settle)));
+  });
+}
+
+function renderObserver(): void {
+  if (quotes.length === 0 && matches.length === 0) {
+    observerData.innerHTML = `<div class="observer-empty">connect + seal a quote to see the public surface</div>`;
+    return;
+  }
+
+  const lines: string[] = [];
+  for (const q of quotes) {
+    lines.push(`QUOTE #${q.id}`);
+    lines.push(`  maker   ${q.maker}`);
+    lines.push(`  expiry  ${fmtExpiry(q.expiry)}   active: ${q.active}`);
+    lines.push(`  side    ${q.side}   ← bytes32 ciphertext`);
+    lines.push(`  price   ${q.price}   ← bytes32 ciphertext`);
+    lines.push(`  size    ${q.size}   ← bytes32 ciphertext`);
+    lines.push("");
+  }
+  for (const m of matches) {
+    lines.push(`MATCH #${m.id}`);
+    lines.push(`  pair    Q#${m.quoteA} × Q#${m.quoteB}   ← "a match happened" is public`);
+    lines.push(`  verdict ${m.matched}   ← ciphertext, ACL'd to 2 makers`);
+    lines.push(`  fill    ${m.fillPrice} / ${m.fillSize}   ← ciphertext, ACL'd to 2 makers`);
+    lines.push("");
+  }
+  lines.push("public: addresses · timing · handles · events");
+  lines.push("never public: side · price · size · verdict · fill");
+
+  observerData.textContent = lines.join("\n");
+}
+
+function renderAll(): void {
+  renderQuotes();
+  renderTape();
+  renderObserver();
+  updateButtons();
+}
+
+// --- actions ----------------------------------------------------------------
+
+async function onConnect(): Promise<void> {
+  try {
+    log("connecting wallet…");
+    session = await connect();
+    setObserverSdk(session.sdk);
+    accountBadge.textContent = `${short(session.account, 4)} · connected`;
+    connectBtn.textContent = "CONNECTED";
+    connectBtn.disabled = true;
+
+    const bal = await session.publicClient.getBalance({ address: session.account });
+    balanceBadge.textContent = `${(Number(bal) / 1e18).toFixed(3)} tBNB`;
+
+    log(`wallet ${session.account} on BSC testnet`, "ok");
+    if (!isDeployed) log("pool contract not deployed yet — see banner above", "err");
+    await refresh();
+  } catch (e) {
+    log(`connect failed: ${errText(e)}`, "err");
+  }
+}
+
+async function onSeal(): Promise<void> {
+  if (!session) return;
+  try {
+    const rate = toScaled6(rateInput.value, "rate");
+    const size = toScaled6(sizeInput.value, "size");
+    const ttl = Number(ttlSelect.value);
+
+    log("encrypting quote in your browser (FHE WASM)…");
+    const tx = await sealQuote(session, side, rate, size, ttl);
+    log(`sealing ${side} ${fmtSize(size)} USDT @ ${fmtRate(rate)} — tx ${short(tx)}`, "ok");
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log("quote sealed on-chain — chain holds ciphertext only", "ok");
+    await refresh();
+    // record the side of the quote we just sealed (not yet in the side map)
+    for (const q of quotes) {
+      if (q.maker.toLowerCase() === session.account.toLowerCase() && sideOf(q.id) === undefined) {
+        rememberSide(q.id, side);
+      }
+    }
+  } catch (e) {
+    log(`seal failed: ${errText(e)}`, "err");
+  }
+}
+
+async function onMatch(): Promise<void> {
+  if (!session) return;
+  try {
+    const a = Number(matchA.value);
+    const b = Number(matchB.value);
+    if (!Number.isInteger(a) || !Number.isInteger(b)) throw new Error("pick two quote ids");
+    log(`matching Q#${a} × Q#${b} on ciphertext…`);
+    const tx = await runMatch(session, a, b);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`match executed — tx ${short(tx)} · verdict encrypted, granted to the 2 makers only`, "ok");
+    await refresh();
+  } catch (e) {
+    log(`match failed: ${errText(e)}`, "err");
+  }
+}
+
+async function onCancel(id: number): Promise<void> {
+  if (!session) return;
+  try {
+    const tx = await cancelQuote(session, id);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`quote #${id} cancelled (the cancel is public — the terms never were)`, "ok");
+    await refresh();
+  } catch (e) {
+    log(`cancel failed: ${errText(e)}`, "err");
+  }
+}
+
+async function onReveal(id: number): Promise<void> {
+  if (!session) return;
+  const m = matches.find((x) => x.id === id);
+  if (!m) return;
+  try {
+    log(`requesting user decryption of match #${id}… (wallet will ask you to sign a permit)`);
+    const rev = await revealFill(session, m);
+    reveals.set(id, rev);
+    if (rev.matched) {
+      log(`FILLED @ ${fmtRate(rev.fillPrice)} · ${fmtSize(rev.fillSize)} USDT — visible to you only`, "ok");
+    } else {
+      log(`match #${id}: no fill — quotes did not cross`, "ok");
+    }
+  } catch (e) {
+    log(`decryption denied: ${errText(e)}`, "err");
+  }
+  renderAll();
+}
+
+async function onSettle(id: number): Promise<void> {
+  if (!session) return;
+  const m = matches.find((x) => x.id === id);
+  const rev = reveals.get(id);
+  if (!m || !rev || !rev.matched) return;
+
+  const qa = quotes.find((q) => q.id === m.quoteA);
+  const qb = quotes.find((q) => q.id === m.quoteB);
+  const mySellQuote =
+    qa && isParty(qa) && sideOf(qa.id) === "SELL" ? qa : qb && isParty(qb) && sideOf(qb.id) === "SELL" ? qb : undefined;
+  const counterparty = !mySellQuote || !qa || !qb ? undefined : mySellQuote === qa ? qb : qa;
+  if (!mySellQuote || !counterparty) {
+    log("settlement: the connected wallet is not the seller of this match", "err");
+    return;
+  }
+
+  try {
+    log(`settlement: shielding ${fmtSize(rev.fillSize)} USDT into an encrypted balance…`);
+    await shieldForSettlement(session, rev.fillSize);
+    log("shielded — balance is a ciphertext handle now, not a number", "ok");
+
+    log("granting the fill handle to the settlement token (one ACL call)…");
+    await grantFillToToken(session, m.fillSize);
+    log("grant recorded — public Allowed event shows the handle, never the amount", "ok");
+
+    const tx = await settleFill(session, counterparty.maker, m.fillSize);
+    log(`settled — confidentialTransfer ${short(tx)} · the amount never appears in calldata`, "ok");
+    markSettled(id);
+  } catch (e) {
+    log(`settlement failed: ${errText(e)}`, "err");
+  }
+  renderAll();
+}
+
+async function onObserverAttempt(): Promise<void> {
+  const m = matches[matches.length - 1];
+  if (!m) return;
+  observerResult.textContent = `// asking the relayer to publicly decrypt\n// ${m.fillPrice}`;
+  try {
+    const out = await attemptObserverDecrypt(m.fillPrice);
+    observerResult.textContent = `// UNEXPECTED — this should never happen\n${out}`;
+    log("observer decrypt SUCCEEDED — confidentiality broken, report this", "err");
+  } catch (e) {
+    const msg = errText(e);
+    observerResult.textContent = `✗ ACCESS DENIED\n\nthe fill handle is not publicly decryptable.\nZaku never grants public ACL on fill data.\n\nrelayer said: ${msg.slice(0, 300)}`;
+    log("observer public-decrypt denied — fill stays sealed", "ok");
+  }
+}
+
+// --- refresh ----------------------------------------------------------------
+
+async function refresh(): Promise<void> {
+  if (!session || !isDeployed || refreshing) return;
+  refreshing = true;
+  try {
+    const [nQ, nM] = await Promise.all([countQuotes(session), countMatches(session)]);
+    const nextQuotes: QuoteRow[] = [];
+    for (let i = 0; i < nQ; i++) nextQuotes.push(await readQuote(session, i));
+    const nextMatches: MatchRow[] = [];
+    for (let i = 0; i < nM; i++) nextMatches.push(await readMatch(session, i));
+    quotes = nextQuotes;
+    matches = nextMatches;
+    renderAll();
+  } catch (e) {
+    log(`refresh failed: ${errText(e)}`, "err");
+  } finally {
+    refreshing = false;
+  }
+}
+
+// --- init -------------------------------------------------------------------
+
+function init(): void {
+  if (!isDeployed) {
+    deployBanner.hidden = false;
+    deployAddr.textContent = BUILD_ACCOUNT;
+  }
+
+  sideBuy.addEventListener("click", () => setSide("BUY"));
+  sideSell.addEventListener("click", () => setSide("SELL"));
+  connectBtn.addEventListener("click", onConnect);
+  sealBtn.addEventListener("click", onSeal);
+  matchBtn.addEventListener("click", onMatch);
+  observerBtn.addEventListener("click", onObserverAttempt);
+
+  updateButtons();
+  window.setInterval(() => void refresh(), 6000);
+}
+
+init();

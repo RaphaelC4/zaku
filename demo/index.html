@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZAKU — the dark pool for naira/USDT traders</title>
+    <meta
+      name="description"
+      content="Sealed quotes in. One number out. Bilateral dark pool with FHE-encrypted matching — built on Zama Protocol, BNB Smart Chain testnet."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">ZAKU</span>
+          <span class="brand-tag">sealed quotes in · one number out</span>
+        </div>
+        <div class="topbar-right">
+          <span class="badge" id="chainBadge">BSC TESTNET · 97</span>
+          <span class="badge badge-ghost" id="balanceBadge">— tBNB</span>
+          <span class="badge badge-ghost" id="accountBadge">not connected</span>
+          <button id="connectBtn" class="btn btn-accent">CONNECT WALLET</button>
+        </div>
+      </header>
+
+      <section class="hero">
+        <h1>Your book<br /><span class="hero-accent">stays yours.</span></h1>
+        <p class="hero-sub">
+          The dark pool for naira/USDT traders. Price, side and size are encrypted
+          before they ever touch the chain — matching runs on ciphertext, and the
+          only number revealed is the fill. Built on Zama Protocol.
+        </p>
+      </section>
+
+      <div id="deployBanner" class="deploy-banner" hidden>
+        <strong>DEPLOYMENT PENDING</strong>
+        the pool contract is not live yet — drip test tBNB to
+        <code id="deployAddr"></code> then run
+        <code>forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast</code>
+      </div>
+
+      <main class="grid">
+        <!-- 1. COMPOSER -->
+        <section class="panel" id="composerPanel">
+          <h2><span class="step">1</span> SEAL A QUOTE</h2>
+          <p class="hint">encrypted in your browser · the chain never sees these numbers</p>
+
+          <div class="side-toggle" role="radiogroup" aria-label="side">
+            <button id="sideBuy" class="side-btn side-buy active" role="radio" aria-checked="true">
+              BUY USDT
+            </button>
+            <button id="sideSell" class="side-btn side-sell" role="radio" aria-checked="false">
+              SELL USDT
+            </button>
+          </div>
+
+          <label class="field">
+            <span>YOUR RATE — NGN per USDT</span>
+            <input id="rateInput" type="text" inputmode="decimal" placeholder="1612.40" autocomplete="off" />
+          </label>
+
+          <label class="field">
+            <span>SIZE — USDT</span>
+            <input id="sizeInput" type="text" inputmode="decimal" placeholder="100" autocomplete="off" />
+          </label>
+
+          <label class="field">
+            <span>SEAL LIVES FOR</span>
+            <select id="ttlSelect">
+              <option value="600">10 minutes</option>
+              <option value="3600" selected>1 hour</option>
+              <option value="86400">24 hours</option>
+            </select>
+          </label>
+
+          <button id="sealBtn" class="btn btn-accent btn-block" disabled>SEAL QUOTE</button>
+          <p class="fineprint">terms are FHE-encrypted inputs — not even the operator can read them</p>
+        </section>
+
+        <!-- 2. MATCH -->
+        <section class="panel" id="matchPanel">
+          <h2><span class="step">2</span> RUN MATCH</h2>
+          <p class="hint">permissionless — anyone can poke it; the verdict stays sealed</p>
+          <div class="match-row">
+            <label class="field">
+              <span>QUOTE A</span>
+              <input id="matchA" type="number" min="0" placeholder="0" />
+            </label>
+            <span class="match-x">×</span>
+            <label class="field">
+              <span>QUOTE B</span>
+              <input id="matchB" type="number" min="0" placeholder="1" />
+            </label>
+          </div>
+          <button id="matchBtn" class="btn btn-block" disabled>MATCH ON CIPHERTEXT</button>
+          <p class="fineprint">overlap check runs fully homomorphic — sides, prices, sizes never decrypt</p>
+        </section>
+
+        <!-- 3. SEALED QUOTES -->
+        <section class="panel panel-wide" id="quotesPanel">
+          <h2><span class="step">3</span> SEALED QUOTES</h2>
+          <p class="hint">what the chain stores — handles, not numbers</p>
+          <div class="table-wrap">
+            <table id="quoteTable">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>MAKER</th>
+                  <th>EXPIRES</th>
+                  <th>SIDE / PRICE / SIZE (CIPHERTEXT)</th>
+                  <th>STATE</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="quoteList">
+                <tr class="empty-row">
+                  <td colspan="6">no quotes yet — seal one</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 4. TAPE -->
+        <section class="panel panel-wide" id="tapePanel">
+          <h2><span class="step">4</span> TAPE</h2>
+          <p class="hint">fills decrypt for the two counterparties only — nobody else, ever</p>
+          <div id="tapeList" class="tape">
+            <div class="tape-empty">no matches yet — pair two quotes in step 2</div>
+          </div>
+        </section>
+
+        <!-- OBSERVER -->
+        <section class="panel panel-observer" id="observerPanel">
+          <h2><span class="step step-warn">!</span> OBSERVER VIEW — what everyone else sees</h2>
+          <p class="hint">same chain, same data, zero prices. try to break it:</p>
+          <div class="observer-grid">
+            <div class="observer-data" id="observerData">
+              <div class="observer-empty">connect + seal a quote to see the public surface</div>
+            </div>
+            <div class="observer-attack">
+              <button id="observerBtn" class="btn btn-danger" disabled>ATTEMPT PUBLIC DECRYPT</button>
+              <pre id="observerResult" class="observer-result">// no attempt yet</pre>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="log-wrap">
+        <div class="log-label">SESSION LOG</div>
+        <pre id="log" class="log">&gt; zaku demo ready — connect a BSC testnet wallet to start</pre>
+      </footer>
+
+      <footer class="colophon">
+        ZAKU — built on Zama Protocol · BNB Smart Chain testnet (no real funds) ·
+        quotes, matching and fills use FHE ·
+        <a href="https://docs.zama.org" target="_blank" rel="noreferrer">docs.zama.org</a>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
