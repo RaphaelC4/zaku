@@ -1,0 +1,9 @@
+[submodule "lib/forge-std"]
+	path = lib/forge-std
+	url = https://github.com/foundry-rs/forge-std
+[submodule "lib/encrypted-types"]
+	path = lib/encrypted-types
+	url = https://github.com/confidential-token-association/encrypted-types
+[submodule "lib/fhevm-forge"]
+	path = lib/fhevm-forge
+	url = https://github.com/zama-ai/fhevm-forge

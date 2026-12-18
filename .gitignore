@@ -1,0 +1,33 @@
+# Compiler files
+cache/
+out/
+
+# Commonly ignored directories
+.logs/
+.ignore/
+
+# Ignores development broadcast logs
+!/broadcast
+/broadcast/*/31337/
+/broadcast/**/dry-run/
+
+# Docs (submission materials — MUST be in the repo)
+# docs/
+
+# Dotenv file
+.env
+.env.*
+!.env.example
+
+# Node (demo app + video tooling)
+node_modules/
+
+# Demo build output (regenerate with `npm run build`)
+demo/dist/
+
+# Video build intermediates (regenerable: make_bed.py / edge-tts takes)
+video-build/audio/
+
+# E2E browser test-harness keys (testnet only, never commit)
+demo/.second-wallet.*
+demo/public/harness/

@@ -1,0 +1,8 @@
+version = 2
+
+[[dependencies]]
+name = "@fhevm-solidity"
+version = "0.14.9"
+url = "https://soldeer-revisions.s3.amazonaws.com/@fhevm-solidity/0_14_9_09-12-2026_19:30:01_library-solidity.zip"
+checksum = "a408da64c9fe7902f5cabec4c428b858fbb0dd046ada57a43fdcaa646ed36d26"
+integrity = "04359dfdd938b4ddade8184aea1baf3078a6b25a1dcf6efa7762a960136b292a"
