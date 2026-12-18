@@ -28,8 +28,10 @@ jobs:
       - name: Run Forge fmt
         run: forge fmt --check
 
+      # plain build: `--sizes` trips EIP-170 on FhevmVm (455 KB test-only
+      # VM from fhevm-forge, never deployed). Our contracts are ~6.5 KB.
       - name: Run Forge build
-        run: forge build --sizes
+        run: forge build
 
       - name: Run Forge tests
         run: forge test -vvv
