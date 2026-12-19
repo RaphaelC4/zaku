@@ -4,13 +4,16 @@ pragma solidity ^0.8.24;
 import {FHE, ebool, euint64, externalEbool, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
-/// @title ZakuPool — bilateral dark pool with sealed quotes (BSC testnet).
+/// @title ZakuPool — dark pool with sealed quotes (BSC testnet).
 ///
-/// @notice Two traders submit sealed quotes: side, price and size are all
-///         FHE-encrypted. The match check runs entirely on ciphertext, and
-///         nothing decrypts at match time: the verdict and fill stay sealed
-///         until BOTH makers call reveal() — consent-to-open. Only then are
-///         the verdict, fill price and fill size allowed to the pair.
+/// @notice Traders submit sealed quotes: side, price and size are all
+///         FHE-encrypted. Quotes cross bilaterally (matchQuotes) or as a
+///         batch (batchCross — every pair in one tx, running remaining in
+///         memory). Match computation runs entirely on ciphertext, and
+///         nothing decrypts at match time: the verdict and fill stay
+///         sealed until BOTH makers call reveal() — consent-to-open. Only
+///         then are the verdict, fill price and fill size allowed to the
+///         pair.
 ///
 ///         Public by design (documented leaks — see docs/THREAT-MODEL.md):
 ///         - participant addresses, quote existence and timing
@@ -40,6 +43,20 @@ contract ZakuPool is ZamaBscConfig {
         euint64 fillPrice; // 0 when not matched
         euint64 fillSize; // 0 when not matched
     }
+
+    /// @dev Snapshot of a quote's handles for the batch path. Memory, so
+    ///      the running remaining lives only inside one batchCross call:
+    ///      later pairs see the allocation earlier pairs already made, and
+    ///      no public storage is written at match time.
+    struct QView {
+        ebool side;
+        euint64 price;
+        euint64 rem;
+    }
+
+    /// @dev Cap per batchCross call — at most 15 pairs of FHE work in one
+    ///      transaction, so gas stays bounded and testable.
+    uint256 public constant MAX_BATCH = 6;
 
     Quote[] private _quotes;
     Match[] private _matches;
@@ -90,6 +107,7 @@ contract ZakuPool is ZamaBscConfig {
     error AlreadyRevealed();
     error InvalidSignature();
     error MandateAlreadyUsed();
+    error BatchTooLarge();
 
     constructor() {
         _DOMAIN_SEPARATOR = keccak256(
@@ -275,6 +293,65 @@ contract ZakuPool is ZamaBscConfig {
         emit MatchCreated(matchId, quoteIdA, quoteIdB);
     }
 
+    /// @notice Cross an entire selection of sealed quotes in ONE transaction:
+    ///         every distinct pair in `quoteIds` is evaluated on ciphertext
+    ///         against a running remaining held in memory, so one quote can
+    ///         fill across several counterparties (100 -> 60 + 40) and can
+    ///         never over-fill (never 80 + 80).
+    ///
+    /// @dev    Permissionless like matchQuotes: a forced batch reveals
+    ///         nothing and writes no public state at match time (the running
+    ///         remaining lives in memory only). Same-maker pairs are skipped
+    ///         — addresses are public, so skipping leaks nothing — and if
+    ///         EVERY pair is same-maker the call reverts SelfMatch.
+    ///         Duplicate, unknown, inactive or expired IDs revert BEFORE any
+    ///         pair is built (all public state).
+    ///
+    ///         Each resulting match is consent-gated exactly as before: both
+    ///         makers must call reveal(), one match at a time.
+    ///         No uniform clearing price — every fill is its own pair's
+    ///         midpoint. Price-priority allocation needs encrypted sorting
+    ///         (= a matching engine) and stays out of scope.
+    function batchCross(uint256[] calldata quoteIds) external {
+        if (quoteIds.length < 2) revert InvalidQuote();
+        if (quoteIds.length > MAX_BATCH) revert BatchTooLarge();
+
+        (QView[] memory qv, address[] memory mk) = _snapshotQuotes(quoteIds);
+
+        uint256 base = _matches.length;
+        for (uint256 i = 0; i < quoteIds.length; i++) {
+            for (uint256 j = i + 1; j < quoteIds.length; j++) {
+                if (mk[i] == mk[j]) continue;
+                _batchPair(qv[i], qv[j], quoteIds[i], quoteIds[j]);
+            }
+        }
+        if (_matches.length == base) revert SelfMatch();
+    }
+
+    /// @dev Public-state snapshot for batchCross: validates every ID once
+    ///      (dup / inactive / expired revert here, before any pair exists)
+    ///      and copies the handles the pair loop works on.
+    function _snapshotQuotes(uint256[] calldata quoteIds)
+        private
+        view
+        returns (QView[] memory qv, address[] memory mk)
+    {
+        uint256 n = quoteIds.length;
+        qv = new QView[](n);
+        mk = new address[](n);
+        for (uint256 i = 0; i < n; i++) {
+            uint256 id = quoteIds[i];
+            for (uint256 j = 0; j < i; j++) {
+                if (quoteIds[j] == id) revert InvalidQuote();
+            }
+            Quote storage q = _quotes[id];
+            if (!q.active) revert Inactive();
+            if (block.timestamp > q.expiry) revert Expired();
+            qv[i] = QView({side: q.side, price: q.price, rem: q.remaining});
+            mk[i] = q.maker;
+        }
+    }
+
     /// @notice Consent-to-open: both makers must call this before anything
     ///         decrypts. The first call only records intent (public — the
     ///         caller chose to reveal); when the second maker calls, the
@@ -313,6 +390,9 @@ contract ZakuPool is ZamaBscConfig {
         // Consume the fill from each quote's encrypted remaining size.
         // Saturating: a fill larger than what is left consumes nothing, so
         // a stale pending match cannot over-spend an already-consumed quote.
+        // (Each match's both-makers branch runs exactly once — the revealed
+        // flags above are set first and never unset — so a batch that puts
+        // several matches on one quote still consumes each fill once.)
         qa.remaining = _consumeRemaining(qa.remaining, m.fillSize, qa.maker);
         qb.remaining = _consumeRemaining(qb.remaining, m.fillSize, qb.maker);
 
@@ -331,38 +411,76 @@ contract ZakuPool is ZamaBscConfig {
         return afterFill;
     }
 
-    /// @dev Both quotes must still carry encrypted size — a fully consumed
-    ///      quote can never match again (keeps pending-match replay inert).
-    function _bothRemaining(Quote storage qa, Quote storage qb) private returns (ebool) {
-        return FHE.and(FHE.gt(qa.remaining, FHE.asEuint64(0)), FHE.gt(qb.remaining, FHE.asEuint64(0)));
+    /// @dev Shared fill math for one pair. Inputs are memory snapshots:
+    ///      matchQuotes passes a fresh pair; batchCross passes its RUNNING
+    ///      copies (memory structs share references, so the caller's rem
+    ///      updates as allocation proceeds). Split out of matchQuotes to
+    ///      stay under the legacy codegen stack limit (via-ir overflows
+    ///      solc's own stack on this machine — 0xc00000fd).
+    ///
+    ///      FHE logic:
+    ///      - buyer/seller price assignment via select on encrypted side
+    ///      - overlap = buyerPrice >= sellerPrice
+    ///      - sides must differ (encrypted XOR)
+    ///      - both quotes must still carry encrypted remaining size
+    ///      - fill = midpoint, size = min(remaining), zeroed when no match
+    function _fillPair(QView memory a, QView memory b)
+        private
+        returns (ebool matched, euint64 fillPrice, euint64 fillSize)
+    {
+        ebool aIsBuy = a.side;
+        euint64 buyerPrice = FHE.select(aIsBuy, a.price, b.price);
+        euint64 sellerPrice = FHE.select(aIsBuy, b.price, a.price);
+        ebool overlap = FHE.ge(buyerPrice, sellerPrice);
+        ebool sidesDiffer = FHE.xor(aIsBuy, b.side);
+        ebool bothRem = FHE.and(FHE.gt(a.rem, FHE.asEuint64(0)), FHE.gt(b.rem, FHE.asEuint64(0)));
+        matched = FHE.and(FHE.and(sidesDiffer, overlap), bothRem);
+
+        // midpoint = (buyer+seller)/2 — shift-by-1 is exact integer
+        // halving (same result as div 2) at a fraction of the HCU cost,
+        // which is what keeps a full batch inside the per-tx HCU cap
+        euint64 midpoint = FHE.shr(FHE.add(buyerPrice, sellerPrice), uint8(1));
+        fillPrice = FHE.select(matched, midpoint, FHE.asEuint64(0));
+
+        euint64 smallerSize = FHE.select(FHE.le(a.rem, b.rem), a.rem, b.rem);
+        fillSize = FHE.select(matched, smallerSize, FHE.asEuint64(0));
     }
 
-    /// @dev    All-ciphertext match computation, split out of matchQuotes to
-    ///         stay under the legacy codegen stack limit (via-ir overflows
-    ///         solc's own stack on this machine — 0xc00000fd).
-    ///
-    ///         FHE logic:
-    ///         - buyer/seller price assignment via select on encrypted side
-    ///         - overlap = buyerPrice >= sellerPrice
-    ///         - sides must differ (encrypted XOR)
-    ///         - both quotes must still carry encrypted remaining size
-    ///         - fill = midpoint, size = min(remaining), zeroed when no match
+    /// @dev Storage wrapper for the single-pair path — v2 semantics,
+    ///      unchanged: one pair, one fill, no running remaining.
     function _computeFill(Quote storage qa, Quote storage qb)
         private
         returns (ebool matched, euint64 fillPrice, euint64 fillSize)
     {
-        ebool aIsBuy = qa.side;
-        euint64 buyerPrice = FHE.select(aIsBuy, qa.price, qb.price);
-        euint64 sellerPrice = FHE.select(aIsBuy, qb.price, qa.price);
-        ebool overlap = FHE.ge(buyerPrice, sellerPrice);
-        ebool sidesDiffer = FHE.xor(aIsBuy, qb.side);
-        matched = FHE.and(FHE.and(sidesDiffer, overlap), _bothRemaining(qa, qb));
+        return _fillPair(
+            QView({side: qa.side, price: qa.price, rem: qa.remaining}),
+            QView({side: qb.side, price: qb.price, rem: qb.remaining})
+        );
+    }
 
-        euint64 midpoint = FHE.div(FHE.add(buyerPrice, sellerPrice), uint64(2));
-        fillPrice = FHE.select(matched, midpoint, FHE.asEuint64(0));
+    /// @dev One pair inside a batch. Fills against the RUNNING snapshots,
+    ///      then writes the decremented rem back into the caller's memory
+    ///      structs, so the next pair in the batch sees this allocation —
+    ///      the running remaining is what makes 100 fill 60 + 40 (never
+    ///      80 + 80) without ever writing storage at match time.
+    function _batchPair(QView memory a, QView memory b, uint256 idA, uint256 idB) private {
+        (ebool matched, euint64 fillPrice, euint64 fillSize) = _fillPair(a, b);
 
-        euint64 smallerSize = FHE.select(FHE.le(qa.remaining, qb.remaining), qa.remaining, qb.remaining);
-        fillSize = FHE.select(matched, smallerSize, FHE.asEuint64(0));
+        // Contract-only ACL — identical to matchQuotes: NO maker grant
+        // happens until both makers open the match (consent-to-open).
+        FHE.allowThis(matched);
+        FHE.allowThis(fillPrice);
+        FHE.allowThis(fillSize);
+
+        uint256 matchId = _matches.length;
+        _matches.push(Match({quoteA: idA, quoteB: idB, matched: matched, fillPrice: fillPrice, fillSize: fillSize}));
+        emit MatchCreated(matchId, idA, idB);
+
+        // Running remaining -= this fill. Plain FHE.sub is safe with no
+        // clamp: fillSize is 0 or min(a.rem, b.rem), never above either
+        // side's running remaining, so it cannot underflow.
+        a.rem = FHE.sub(a.rem, fillSize);
+        b.rem = FHE.sub(b.rem, fillSize);
     }
 
     // --- views ---
