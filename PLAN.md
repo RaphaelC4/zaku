@@ -54,9 +54,10 @@ quotes, encrypted matching, one number revealed: the fill.*
 
 **Scope discipline:** bilateral matching ONLY — two quotes, one verdict.
 No order book, no multi-party auction, no matching engine. A book is a
-different (heavier) project and this plan refuses it. (Upgrade ladder exists
-as stretch goals only if Phases 1–3 finish early: bilateral → batch crossing
-→ full book.)
+different (heavier) project and this plan refuses it. (Upgrade ladder:
+bilateral ✅ → batch crossing ✅ shipped in v3 — `batchCross`, up to 6
+quotes, every cross-maker pair, still no book → full book: still
+refused.)
 
 ## MEV & front-running — the claim, and its limits
 
@@ -249,6 +250,17 @@ cite in "mainnet readiness", do not deploy to it.
 
 Done so far (all before the Dec 24 window):
 
+- **DEMO BATCH CROSSING + DOCS SWEEP (2026-12-19):** step 3 of the demo
+  gained multi-select (max 6, cap pre-checked client-side the same way
+  the contract checks it) and one **CROSS BATCH** button → single
+  `batchCross` tx; bilateral flow untouched. `npm run build` green,
+  preview smoke: zero console errors, batch bar renders disabled until 2+
+  valid quotes are ticked. Docs: README scope bullet now "bilateral
+  fills, optionally batched — still no book/engine", test counts → 45,
+  THREAT-MODEL §5.3 gained the batch paragraph (numbering frozen), demo
+  URL → **https://zaku-bnb.vercel.app** (Vercel project domain, follows
+  production; old `zaku-raphael-c4.vercel.app` alias kept live so the
+  submitted HackQuest link never breaks).
 - **V3 LIVE ON CHAIN 97 (2026-12-19):** batch-crossing build at
   `0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195` — supersedes v2 (below);
   v2 and v1 stay on-chain. Broadcast: `--legacy --gas-price 3000000000`,

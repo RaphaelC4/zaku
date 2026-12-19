@@ -121,6 +121,9 @@ forge test
 ```
 
 - Local suites run with **zero network**.
+- `ZakuBatch` covers `batchCross` (14 tests): pair loop, running
+  remaining (no over-fill), `MAX_BATCH` cap sized against the local HCU
+  cap, all-or-nothing validation, consent-gating per resulting match.
 - `ZakuPoolForkTest` and `ForkTest` fork the live BSC testnet stack —
   expect ~90–150 s per fork test. They prove the real input verifier and
   real ACL accept our flow.
@@ -196,16 +199,21 @@ the sealed handles, then a second wallet relays it on-chain as
   the other side of the book, not read in a report.
 
 **Validation status (honest):** problem ✅ (citations + first-hand
-experience) · solution ✅ (31 tests, two-wallet E2E, live testnet demo) ·
+experience) · solution ✅ (45 tests, two-wallet E2E, live testnet demo) ·
 desk demand ⏳ **not yet measured** — we claim no interviews we didn't
 do; the post-hackathon step is running the live demo with real desks and
 recording what they actually say.
 
 ## Scope (honest)
 
-- **Bilateral matching only** — no order book, no matching engine. Anyone
-  can poke `matchQuotes` — a forced match learns nothing and burns nothing
-  — and only the pair ever learns the result, once both open it.
+- **Bilateral fills, optionally batched** — `batchCross` runs every
+  cross-maker pair among up to 6 sealed quotes in ONE transaction
+  (running remaining in memory: 100 fills 60 + 40, never 80 + 80), but
+  there is still **no order book and no matching engine**: each pair
+  prices its own midpoint, and uniform clearing would need encrypted
+  sorting. Anyone can poke `matchQuotes`/`batchCross` — a forced match
+  learns nothing and burns nothing — and only each pair ever learns its
+  result, once both makers open it.
 - The NGN leg is an **encrypted quoted rate** (integer, 1e6 precision) —
   naira has no onchain testnet asset, and a P2P desk negotiates rates.
 - Settlement moves **`cUSDCMock`** (Zama's confidential USDC on testnet) —

@@ -192,6 +192,23 @@ versions in `ZakuPoolForkTest`.
   to pay off-chain — out of scope (no escrow/atomic swap in this build),
   stated in README scope.
 
+**Batch crossing (v3) — same consent, more pairs.** `batchCross(ids)`
+builds a match for every cross-maker pair among 2–6 quotes in a single
+transaction, filled against a running remaining held in memory (100 →
+60 + 40, never 80 + 80 — no storage write at match time). It changes no
+consent semantics: it grants nothing to anyone at match time, each
+resulting match is opened by its two makers exactly as above, and the
+forced-batch adversary learns exactly what a forced single match learns
+— nothing, not even a side. Validation is all-or-nothing on public state
+(duplicate / unknown / inactive / expired IDs revert before any pair
+exists), so a reverted batch reveals only what any single-call revert
+would. Same-maker pairs are skipped — addresses are public, so the skip
+leaks nothing — and a batch whose every pair is one maker reverts
+`SelfMatch`. Batch-specific residual: `MatchCreated` spam gets cheaper
+per pair (one tx, up to 15 pairs), inheriting the same gas-funded tape
+pollution already noted in §5.2e. Tested by `test/ZakuBatch.t.sol`
+(14 tests), worst case sized against the local 20M HCU per-tx cap.
+
 ### 5.4 Claims table
 
 | Claim | Status |

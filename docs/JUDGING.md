@@ -48,7 +48,14 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 **[DONE]**
 - Two sealed quotes → match on ciphertext → both makers reveal → fill
   decrypts to the pair only: `test_fullFlowOnLiveBscTestnetStack` (real
-  BSC testnet FHEVM stack via fork), 31/31 suite green.
+  BSC testnet FHEVM stack via fork). 45 tests total: 40 local green
+  against v3, the 5 fork suites green at v2 (single-pair path unchanged
+  in v3 — not re-run, data budget).
+- **Batch crossing (v3):** `batchCross` puts up to 6 sealed quotes
+  through every cross-maker pair in one tx — 14 tests in `ZakuBatch.t.sol`
+  (running remaining no-over-fill, `MAX_BATCH` vs the HCU cap,
+  all-or-nothing validation, per-match consent), demo step 3 gained a
+  multi-select + **CROSS BATCH** button.
 - Settlement E2E on the live stack: `test_settlementOnLiveStack` — seller
   ACL re-grant → `confidentialTransfer` → balances decrypt to buyer=6,
   seller=94; `test_thirdPartyCannotSpendFill` denies a non-holder.
@@ -73,7 +80,9 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 Connect wallet (chain-97 auto-switch) → seal a quote (encryption is
 invisible: "encrypting in your browser…" → wallet confirm) → pick two
 quotes on the tape → **OPEN MATCH** (both makers consent; sealed until
-the second one) → **REVEAL** → `FILLED @ 1,612.40 · 100.00 USDT`. The
+the second one) → **REVEAL** → `FILLED @ 1,612.40 · 100.00 USDT`. Or tick
+up to 6 quotes → **CROSS BATCH** — every pair in one tx, each match still
+opens only by consent. The
 **observer view**
 panel shows the same chain data with zero prices and a button that
 demonstrates public decryption being denied. Session log narrates every
@@ -83,9 +92,9 @@ step in plain language.
 
 **Evidence:** `README.md` §Test/§Deploy, this table.
 
-- Clean, commented, tested code: 31 tests including live-stack E2E, a
-  confidential-settlement E2E, and the signed-mandate suite; deploy script;
-  pinned toolchain (`foundry.toml`).
+- Clean, commented, tested code: 45 tests including live-stack E2E, a
+  confidential-settlement E2E, the signed-mandate suite, and the batch
+  suite; deploy script; pinned toolchain (`foundry.toml`).
 - **Path to production:** `ZamaBscConfig` already covers chainId 56 —
   BSC *mainnet* FHEVM stack exists (`bnb_smart_chain`), so the same code
   deploys there with a config/chain switch and no contract changes.
