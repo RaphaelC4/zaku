@@ -430,13 +430,18 @@ function renderAll(): void {
 // --- actions ----------------------------------------------------------------
 
 async function onConnect(): Promise<void> {
+  if (session) {
+    onDisconnect();
+    return;
+  }
   try {
     log("connecting wallet…");
     session = await connect();
     setObserverSdk(session.sdk);
     accountBadge.textContent = `${short(session.account, 4)} · connected`;
-    connectBtn.textContent = "CONNECTED";
-    connectBtn.disabled = true;
+    connectBtn.textContent = "DISCONNECT";
+    connectBtn.classList.remove("btn-accent");
+    connectBtn.classList.add("btn-ghost");
 
     const bal = await session.publicClient.getBalance({ address: session.account });
     balanceBadge.textContent = `${(Number(bal) / 1e18).toFixed(3)} tBNB`;
@@ -446,6 +451,47 @@ async function onConnect(): Promise<void> {
     await refresh();
   } catch (e) {
     log(`connect failed: ${errText(e)}`, "err");
+  }
+}
+
+/**
+ * Disconnect from the site (the button's second job — it used to just
+ * disable itself). App-level: forget the session and reset the UI.
+ * Mandate + tape memory stay in localStorage on purpose — the two-wallet
+ * relay flow depends on surviving wallet switches and reloads.
+ * Also best-effort releases the wallet's site permission
+ * (wallet_revokePermissions) so the next connect asks again instead of
+ * silently re-using the account; wallets that don't support it simply
+ * get the app-level disconnect.
+ */
+function onDisconnect(): void {
+  if (!session) return;
+  session = null;
+  quotes = [];
+  matches = [];
+  reveals.clear();
+  opens.clear();
+  pickId = null;
+  batchSel.clear();
+
+  accountBadge.textContent = "not connected";
+  balanceBadge.textContent = "— tBNB";
+  connectBtn.textContent = "CONNECT WALLET";
+  connectBtn.classList.remove("btn-ghost");
+  connectBtn.classList.add("btn-accent");
+  observerResult.textContent = "// no attempt yet";
+
+  renderAll();
+  log("disconnected — reconnect any time", "ok");
+
+  const provider = window.ethereum;
+  if (provider) {
+    provider
+      .request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] })
+      .then(() => log("wallet permission released — next connect will ask again", "ok"))
+      .catch(() => {
+        // older wallets don't expose revokePermissions — app-level disconnect is enough
+      });
   }
 }
 
