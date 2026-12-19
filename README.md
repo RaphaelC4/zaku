@@ -2,7 +2,7 @@
 
 **Zaku — built on Zama Protocol** · BNB Smart Chain **testnet** (chainId 97) · Zama track, BNB Privacy Hackathon
 
-**Live demo:** https://zaku-raphael-c4.vercel.app · **Pitch video (2:25):** https://youtu.be/OXxEGwESmAQ
+**Live demo:** https://zaku-bnb.vercel.app · **Pitch video (2:25):** https://youtu.be/OXxEGwESmAQ
 
 Sealed quotes in. One number out. Nobody sees your book.
 
@@ -138,18 +138,20 @@ forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast
 No constructor arguments — `ZamaBscConfig` resolves the FHEVM stack from
 `block.chainid`.
 
-**Deployed 2026-12-18 (v2, consent-to-open):** `ZakuPool` =
-`0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` (BSC testnet, chain 97) —
-signed-mandate agent path (`submitQuoteFor`) plus reveal-gated fill: a
-match attempt decrypts nothing until both makers call `reveal`.
-v1 `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` remains on-chain,
+**Deployed 2026-12-19 (v3, batch crossing):** `ZakuPool` =
+`0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195` (BSC testnet, chain 97) —
+signed-mandate agent path (`submitQuoteFor`), reveal-gated fill, and
+`batchCross`: up to 6 sealed quotes crossed in one transaction on
+ciphertext; every match still opens only by consent of both makers.
+v2 `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` and v1
+`0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` remain on-chain,
 superseded. Broadcast note: EIP-1559 txs sat unmined in the
 public mempool; `--legacy --gas-price 3000000000` includes immediately
-(the v2 deploy went in at `2500000000`).
+(the v3 deploy went in at `3000000000`, 2,135,181 gas).
 
 ## Demo
 
-**Live:** https://zaku-raphael-c4.vercel.app — deployed pool, zero setup.
+**Live:** https://zaku-bnb.vercel.app — deployed pool, zero setup.
 Two wallets make the full flow (and the agent relay) possible; one wallet
 works too ("USE MY ADDRESS" in step 5).
 

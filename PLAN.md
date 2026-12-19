@@ -249,6 +249,11 @@ cite in "mainnet readiness", do not deploy to it.
 
 Done so far (all before the Dec 24 window):
 
+- **V3 LIVE ON CHAIN 97 (2026-12-19):** batch-crossing build at
+  `0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195` — supersedes v2 (below);
+  v2 and v1 stay on-chain. Broadcast: `--legacy --gas-price 3000000000`,
+  2,135,181 gas, 9,257 bytes code. Suites green: 40 local
+  (26 original + 14 batch) + 5 fork = 45 total (fork not re-run).
 - **V2 LIVE ON CHAIN 97 (2026-12-18):** consent-to-open build at
   `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` — supersedes v1 (below);
   v1 stays on-chain. Broadcast: `--legacy --gas-price 2500000000`,
