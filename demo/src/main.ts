@@ -14,6 +14,8 @@ import {
   signMandate,
   relayMandate,
   runMatch,
+  runBatch,
+  BATCH_MAX,
   openMatch,
   hasRevealed,
   cancelQuote,
@@ -60,6 +62,9 @@ const matchA = $<HTMLInputElement>("#matchA");
 const matchB = $<HTMLInputElement>("#matchB");
 const matchBtn = $<HTMLButtonElement>("#matchBtn");
 
+const batchBtn = $<HTMLButtonElement>("#batchBtn");
+const batchHint = $("#batchHint");
+
 const agentInput = $<HTMLInputElement>("#agentInput");
 const agentMineBtn = $<HTMLButtonElement>("#agentMineBtn");
 const mandateBtn = $<HTMLButtonElement>("#mandateBtn");
@@ -84,6 +89,8 @@ const reveals = new Map<number, FillReveal>();
 const opens = new Map<number, [boolean, boolean]>();
 // tape picker: first quote picked, waiting for the second
 let pickId: number | null = null;
+// batch selection: up to BATCH_MAX quotes crossed in ONE batchCross tx
+const batchSel = new Set<number>();
 let refreshing = false;
 
 // signed mandate waiting to be relayed — persisted so it survives the
@@ -196,7 +203,33 @@ function updateButtons(): void {
   sealBtn.disabled = !ready;
   matchBtn.disabled = !ready;
   observerBtn.disabled = !(session !== null && matches.length > 0);
+  updateBatchBar(ready);
   updateAgentState();
+}
+
+/** Step-3 batch bar: count + the same public pre-checks the contract runs
+ *  (active, expiry, distinct makers) so a doomed batch never gets signed. */
+function updateBatchBar(ready: boolean): void {
+  const n = batchSel.size;
+  batchBtn.textContent = n > 0 ? `CROSS BATCH (${n}/${BATCH_MAX})` : "CROSS BATCH";
+
+  const sel = [...batchSel]
+    .map((id) => quotes.find((q) => q.id === id))
+    .filter((q): q is QuoteRow => q !== undefined);
+  const gone = sel.find((q) => !q.active);
+  const stale = sel.find((q) => Number(q.expiry) <= Date.now() / 1000);
+  const oneMaker = sel.length > 0 && new Set(sel.map((q) => q.maker.toLowerCase())).size === 1;
+
+  let why: string;
+  if (n === 0) why = "2–6 quotes → every cross-maker pair becomes a sealed match in ONE tx";
+  else if (n === 1) why = "pick at least one more sealed quote";
+  else if (gone) why = `Q#${gone.id} is no longer active — untick it`;
+  else if (stale) why = `Q#${stale.id} has expired — untick it`;
+  else if (oneMaker) why = "all selected quotes are one maker — no pair can cross";
+  else why = `${n} quotes · every cross-maker pair becomes a sealed match in one tx — verdicts stay sealed until both makers open`;
+
+  batchHint.textContent = why;
+  batchBtn.disabled = !(ready && n >= 2 && !gone && !stale && !oneMaker);
 }
 
 /** Agent panel: mandate ready? connected wallet the right one? expired? */
@@ -252,6 +285,10 @@ function renderQuotes(): void {
             pickId === q.id ? "PICKED ✓" : "MATCH"
           }</button>`,
         );
+        const sel = batchSel.has(q.id);
+        actions.push(
+          `<button class="btn btn-ghost${sel ? " picked" : ""}" data-batch="${q.id}">${sel ? "✓ BATCH" : "+ BATCH"}</button>`,
+        );
       }
       if (q.active && mine) actions.push(`<button class="btn btn-ghost" data-cancel="${q.id}">CANCEL</button>`);
       const makerLabel = mine ? `<span class="mine">${short(q.maker)}</span>` : short(q.maker);
@@ -271,6 +308,9 @@ function renderQuotes(): void {
   });
   quoteList.querySelectorAll<HTMLButtonElement>("[data-pick]").forEach((btn) => {
     btn.addEventListener("click", () => onPick(Number(btn.dataset.pick)));
+  });
+  quoteList.querySelectorAll<HTMLButtonElement>("[data-batch]").forEach((btn) => {
+    btn.addEventListener("click", () => onBatchPick(Number(btn.dataset.batch)));
   });
 }
 
@@ -517,6 +557,42 @@ async function onCancel(id: number): Promise<void> {
   }
 }
 
+/** Batch picker: tick/untick a quote for the next CROSS BATCH (max 6). */
+function onBatchPick(id: number): void {
+  if (!session) return;
+  if (batchSel.has(id)) {
+    batchSel.delete(id);
+  } else if (batchSel.size >= BATCH_MAX) {
+    log(`batch full — ${BATCH_MAX} quotes is the on-chain cap`, "err");
+    return;
+  } else {
+    batchSel.add(id);
+  }
+  renderAll();
+}
+
+/**
+ * One batchCross tx: every cross-maker pair among the ticked quotes
+ * becomes its own match — filled against a running remaining inside the
+ * single tx (no over-fill), each one consent-gated exactly like a
+ * single match. All-or-nothing: the contract validates every ID first.
+ */
+async function onBatch(): Promise<void> {
+  if (!session) return;
+  const ids = [...batchSel].sort((a, b) => a - b);
+  if (ids.length < 2) return;
+  try {
+    log(`batch-crossing ${ids.length} quotes (Q#${ids.join(" Q#")}) — every pair in one tx…`);
+    const tx = await runBatch(session, ids);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`batch crossed — each cross-maker pair is now a sealed match; open each one as usual · tx ${short(tx)}`, "ok");
+    batchSel.clear();
+    await refresh();
+  } catch (e) {
+    log(`batch failed: ${errText(e)}`, "err");
+  }
+}
+
 /** Tape picker: first click arms a quote, second click requests the match. */
 async function onPick(id: number): Promise<void> {
   if (!session) return;
@@ -668,6 +744,7 @@ function init(): void {
   connectBtn.addEventListener("click", onConnect);
   sealBtn.addEventListener("click", onSeal);
   matchBtn.addEventListener("click", onMatch);
+  batchBtn.addEventListener("click", onBatch);
   observerBtn.addEventListener("click", onObserverAttempt);
   mandateBtn.addEventListener("click", onSignMandate);
   relayBtn.addEventListener("click", onRelay);

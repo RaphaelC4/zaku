@@ -64,6 +64,13 @@ export const ZAKU_ABI = [
   },
   {
     type: "function",
+    name: "batchCross",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "quoteIds", type: "uint256[]" }],
+    outputs: [],
+  },
+  {
+    type: "function",
     name: "reveal",
     stateMutability: "nonpayable",
     inputs: [{ name: "matchId", type: "uint256" }],
@@ -371,6 +378,27 @@ export async function runMatch(session: Session, idA: number, idB: number): Prom
     abi: ZAKU_ABI,
     functionName: "matchQuotes",
     args: [BigInt(idA), BigInt(idB)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Keep in sync with ZakuPool.MAX_BATCH — the contract enforces it on-chain. */
+export const BATCH_MAX = 6;
+
+/**
+ * One-tx batch: every cross-maker pair among `ids` (2..BATCH_MAX quotes)
+ * becomes a match in a single transaction, filled against a running
+ * remaining held in memory (no over-fill across pairs). All-or-nothing —
+ * dup/inactive/expired IDs revert before any pair exists. Same consent
+ * flow as a single match: both makers open each match individually.
+ */
+export async function runBatch(session: Session, ids: number[]): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "batchCross",
+    args: [ids.map((n) => BigInt(n))],
     account: session.account,
     chain: session.walletClient.chain,
   });

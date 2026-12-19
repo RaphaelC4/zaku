@@ -107,7 +107,7 @@
         <!-- 3. SEALED QUOTES -->
         <section class="panel panel-wide" id="quotesPanel">
           <h2><span class="step">3</span> SEALED QUOTES</h2>
-          <p class="hint">the tape: handles, not numbers — pick two quotes to request a match</p>
+          <p class="hint">handles, not numbers — pick two to match, or tick up to 6 for one batch tx</p>
           <div class="table-wrap">
             <table id="quoteTable">
               <thead>
@@ -126,6 +126,10 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+          <div class="batch-row">
+            <p class="fineprint" id="batchHint">2–6 quotes → every cross-maker pair becomes a sealed match in ONE tx</p>
+            <button id="batchBtn" class="btn btn-accent" disabled>CROSS BATCH</button>
           </div>
         </section>
 

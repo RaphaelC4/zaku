@@ -409,6 +409,22 @@ td.mono-strong {
   flex-wrap: wrap;
 }
 
+.batch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.batch-row .fineprint {
+  margin: 0;
+}
+
+.batch-row .btn {
+  white-space: nowrap;
+}
+
 .agent-row {
   display: flex;
   gap: 8px;
