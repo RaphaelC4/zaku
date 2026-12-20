@@ -59,9 +59,10 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 - Settlement E2E on the live stack: `test_settlementOnLiveStack` — seller
   ACL re-grant → `confidentialTransfer` → balances decrypt to buyer=6,
   seller=94; `test_thirdPartyCannotSpendFill` denies a non-holder.
-- Deploy **live on chain 97**: `ZakuPool` = `0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195`
-  (v3 batch-crossing build; supersedes v2 `0xBa01…` and v1 `0xd8C66…`, which
-  stay on-chain). (`forge script script/Deploy.s.sol --broadcast --legacy
+- Deploy **live on chain 97**: `ZakuPool` = `0xf8195d93567718F182A46BB207ae045Bc4c93B1d`
+  (v4 settlement attestation + 15s match rate limit; supersedes v3 `0x0bFf…`,
+  v2 `0xBa01…` and v1 `0xd8C66…`, which stay on-chain). (`forge script
+  script/Deploy.s.sol --broadcast --legacy --gas-price 3000000000`,
   --gas-price 3000000000`).
 - Web demo: connect → seal → match → open (both makers) → reveal →
   observer view, `npm run build` green, loads with zero console errors.
@@ -108,8 +109,8 @@ step in plain language.
 
 | Item | Status |
 |---|---|
-| BSC testnet deployment | [DONE] `0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195` on chain 97 (v3 batch crossing) |
-| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v3 address, full 2-wallet E2E incl. settlement |
+| BSC testnet deployment | [DONE] `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` on chain 97 (v4 settlement attestation + rate limit) |
+| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v4 address, full 2-wallet E2E incl. settlement |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
 | 3-min video pitch | [DONE] 2:25, burned-in subtitles — https://youtu.be/OXxEGwESmAQ (uploaded 2026-12-18) |

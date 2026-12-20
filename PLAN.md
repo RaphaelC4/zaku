@@ -268,6 +268,16 @@ Done so far (all before the Dec 24 window):
   URL → **https://zaku-bnb.vercel.app** (Vercel project domain, follows
   production; old `zaku-raphael-c4.vercel.app` alias kept live so the
   submitted HackQuest link never breaks).
+- **V4 LIVE ON CHAIN 97 (2026-12-20):** settlement-attestation build at
+  `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` — supersedes v3 (below);
+  v3/v2/v1 stay on-chain. Adds `confirmSettlement` / `settlementComplete`
+  (both makers of an OPEN match attest the off-chain NGN leg settled —
+  mutual on-chain confirmation, one per party, attests never enforces)
+  and a per-caller match rate limit (`MATCH_COOLDOWN = 15s` shared by
+  `matchQuotes` + `batchCross`, `MatchRateLimited`). Broadcast:
+  `--legacy --gas-price 3000000000`, 2,370,274 gas, 0.1 gwei effective.
+  Suites green: 47 local + 5 fork = 52 total. Demo: CONFIRM NGN PAID
+  tape action + live cooldown countdown on the match buttons.
 - **V3 LIVE ON CHAIN 97 (2026-12-19):** batch-crossing build at
   `0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195` — supersedes v2 (below);
   v2 and v1 stay on-chain. Broadcast: `--legacy --gas-price 3000000000`,

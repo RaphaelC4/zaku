@@ -31,3 +31,5 @@ video-build/audio/
 # E2E browser test-harness keys (testnet only, never commit)
 demo/.second-wallet.*
 demo/public/harness/
+
+.vercel/

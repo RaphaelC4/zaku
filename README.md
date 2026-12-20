@@ -141,16 +141,19 @@ forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast
 No constructor arguments — `ZamaBscConfig` resolves the FHEVM stack from
 `block.chainid`.
 
-**Deployed 2026-12-19 (v3, batch crossing):** `ZakuPool` =
-`0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195` (BSC testnet, chain 97) —
-signed-mandate agent path (`submitQuoteFor`), reveal-gated fill, and
-`batchCross`: up to 6 sealed quotes crossed in one transaction on
-ciphertext; every match still opens only by consent of both makers.
-v2 `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` and v1
+**Deployed 2026-12-20 (v4, settlement attestation + match rate limit):**
+`ZakuPool` = `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` (BSC testnet,
+chain 97) — everything from v3 plus: both makers of an OPEN match may
+`confirmSettlement` (mutual on-chain attestation of the off-chain NGN
+leg — attests, never enforces: the contract cannot see bank transfers),
+and matching is bounded to one attempt per address per 15s
+(`MATCH_COOLDOWN` on `matchQuotes` and `batchCross`).
+v3 `0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195` (batch crossing), v2
+`0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` and v1
 `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` remain on-chain,
 superseded. Broadcast note: EIP-1559 txs sat unmined in the
 public mempool; `--legacy --gas-price 3000000000` includes immediately
-(the v3 deploy went in at `3000000000`, 2,135,181 gas).
+(v4: 2,370,274 gas at 0.1 gwei effective; v3: 2,135,181 gas).
 
 ## Demo
 
