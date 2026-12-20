@@ -191,6 +191,12 @@ versions in `ZakuPoolForkTest`.
 - Consent is not settlement enforcement: a party who opens may still fail
   to pay off-chain — out of scope (no escrow/atomic swap in this build),
   stated in README scope.
+- A **stale match** (created before an earlier match on the same quote
+  was opened) decrypts a fill computed against pre-consumption remaining —
+  the over-claim is visible to the quote's maker, who holds both fills.
+  Consumption saturates, so the quote never underflows, and nothing
+  forces settlement of the stale fill. Tested:
+  `test_staleMatchOverclaim_saturatesNeverUnderflows`.
 
 **Batch crossing (v3) — same consent, more pairs.** `batchCross(ids)`
 builds a match for every cross-maker pair among 2–6 quotes in a single

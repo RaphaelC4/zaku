@@ -327,6 +327,37 @@ contract ZakuPoolTest is TestFhevm {
         assertEq(decrypt(remC, address(pool), charliePk), 1, "charlie keeps 1");
     }
 
+    function test_staleMatchOverclaim_saturatesNeverUnderflows() public {
+        // Two matches on one quote opened with NO reveal between: both fills
+        // compute against the same storage remaining (10), so the second
+        // match over-claims what is actually left. Consumption saturates —
+        // the quote never underflows, and the discrepancy is visible to the
+        // maker, who holds both fills (honest residual, THREAT-MODEL §5.3).
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours); // fill 6 @ 95
+        uint256 sell2 = _submit(charlie, false, 80, 5, 1 hours); // stale fill 5 @ 90
+        pool.matchQuotes(buyId, sellId);
+        pool.matchQuotes(buyId, sell2); // both created before any reveal
+
+        _open(0); // alice 10 -> 4
+        _open(1); // stale fill 5 > 4 -> clamp consumes 0
+
+        // the stale fill decrypts exactly as computed pre-consumption...
+        (,, ebool m0,, euint64 fs0) = pool.getMatch(0);
+        assertTrue(decrypt(m0, address(pool), alicePk), "first match crosses");
+        assertEq(decrypt(fs0, address(pool), alicePk), 6, "first fill min(10,6)");
+
+        (,, ebool m1,, euint64 fs1) = pool.getMatch(1);
+        assertTrue(decrypt(m1, address(pool), alicePk), "stale match still crosses");
+        assertEq(decrypt(fs1, address(pool), alicePk), 5, "stale fill over-claims vs 4 left");
+
+        // ...but consumption saturates: only what was left ever moves.
+        (,,,,, euint64 remA) = pool.getQuote(buyId);
+        assertEq(decrypt(remA, address(pool), alicePk), 4, "clamped: 6 of 10 consumed, never below zero");
+        (,,,,, euint64 remC) = pool.getQuote(sell2);
+        assertEq(decrypt(remC, address(pool), charliePk), 0, "charlie fully consumed");
+    }
+
     function test_failedMatch_quotesSurviveForRealCounterparty() public {
         // non-crossing pair burns nothing — both quotes stay matchable
         uint256 buyId = _submit(alice, true, 80, 10, 1 hours); // buy ≤ 80
