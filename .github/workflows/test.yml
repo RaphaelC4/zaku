@@ -23,7 +23,7 @@ jobs:
         uses: foundry-rs/foundry-toolchain@v1
 
       - name: Show Forge version
-        run: forge --version
+        run: echo "::notice title=CI forge version::$(forge --version | head -1)"
 
       - name: Run Forge fmt
         run: forge fmt --check
@@ -33,5 +33,16 @@ jobs:
       - name: Run Forge build
         run: forge build
 
+      # tee so the failure step below can grep the same output; default
+      # shell on ubuntu runners is bash -e -o pipefail, so a failing forge
+      # still fails this step.
       - name: Run Forge tests
-        run: forge test -vvv
+        run: forge test -vvv 2>&1 | tee tests.log
+
+      # Surface the exact failing tests as PUBLIC check annotations —
+      # readable without auth via the GitHub API (job logs need a token).
+      - name: Annotate failures
+        if: failure()
+        run: |
+          grep -E '^\[FAIL|Suite result: FAILED|Encountered a total of' tests.log | head -40 | sed 's/^/::error::/' \
+            || echo "::error::tests failed but no FAIL lines matched — open the raw log"
