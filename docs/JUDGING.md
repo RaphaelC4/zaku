@@ -48,7 +48,7 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 **[DONE]**
 - Two sealed quotes → match on ciphertext → both makers reveal → fill
   decrypts to the pair only: `test_fullFlowOnLiveBscTestnetStack` (real
-  BSC testnet FHEVM stack via fork). 45 tests total: 40 local green
+  BSC testnet FHEVM stack via fork). 46 tests total: 41 local green
   against v3, the 5 fork suites green at v2 (single-pair path unchanged
   in v3 — not re-run, data budget).
 - **Batch crossing (v3):** `batchCross` puts up to 6 sealed quotes
@@ -92,7 +92,7 @@ step in plain language.
 
 **Evidence:** `README.md` §Test/§Deploy, this table.
 
-- Clean, commented, tested code: 45 tests including live-stack E2E, a
+- Clean, commented, tested code: 46 tests including live-stack E2E, a
   confidential-settlement E2E, the signed-mandate suite, and the batch
   suite; deploy script; pinned toolchain (`foundry.toml`).
 - **Path to production:** `ZamaBscConfig` already covers chainId 56 —

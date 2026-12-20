@@ -250,6 +250,13 @@ cite in "mainnet readiness", do not deploy to it.
 
 Done so far (all before the Dec 24 window):
 
+- **STALE-MATCH HARDENING (2026-12-20):** review-driven gap closed —
+  explicit test for two matches on one quote opened with no reveal
+  between (`test_staleMatchOverclaim_saturatesNeverUnderflows`): the
+  stale fill over-claims visibly, consumption saturates, the quote never
+  underflows. THREAT-MODEL §5.3 residual bullet added. Tests/docs only —
+  no contract change, no redeploy. Local suite now 41 green + 5 fork =
+  46 total (fork not re-run).
 - **DEMO BATCH CROSSING + DOCS SWEEP (2026-12-19):** step 3 of the demo
   gained multi-select (max 6, cap pre-checked client-side the same way
   the contract checks it) and one **CROSS BATCH** button → single

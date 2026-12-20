@@ -199,7 +199,7 @@ the sealed handles, then a second wallet relays it on-chain as
   the other side of the book, not read in a report.
 
 **Validation status (honest):** problem ✅ (citations + first-hand
-experience) · solution ✅ (45 tests, two-wallet E2E, live testnet demo) ·
+experience) · solution ✅ (46 tests, two-wallet E2E, live testnet demo) ·
 desk demand ⏳ **not yet measured** — we claim no interviews we didn't
 do; the post-hackathon step is running the live demo with real desks and
 recording what they actually say.
@@ -222,6 +222,21 @@ recording what they actually say.
 - Public by design: participant addresses, quote/match existence and timing,
   cancellation, gas. See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for
   the full leak inventory including MEV limits.
+
+## Roadmap (after the hackathon)
+
+Honest order of what comes next — **none of this is built yet**:
+
+1. **Settlement attestation for the NGN leg** — release the confidential
+   token only after both sides (or an attestation) confirm the off-chain
+   payment; today the NGN leg is off-chain by design.
+2. **Stake- or rate-limited matching** — keep matching permissionless but
+   make tape spam expensive (THREAT-MODEL §5.2e).
+3. **Desk validation** — run the live demo with real Nigerian P2P desks
+   and record what they actually say (the measurement we refuse to fake).
+4. **Audit + mainnet numbers** before any real value touches the pool.
+5. **RFQ desk UX + agent SDK** — and only then any price-priority
+   matching; RFQ may be the whole product.
 
 ## Naming
 
