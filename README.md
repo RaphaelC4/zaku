@@ -4,6 +4,8 @@
 
 **Live demo:** https://zaku-bnb.vercel.app · **Pitch video (2:25):** https://youtu.be/OXxEGwESmAQ
 
+[![CI](https://github.com/RaphaelC4/zaku/actions/workflows/test.yml/badge.svg)](https://github.com/RaphaelC4/zaku/actions/workflows/test.yml)
+
 Sealed quotes in. One number out. Nobody sees your book.
 
 Nigerian P2P traders quote on public order books, where visible size gets
