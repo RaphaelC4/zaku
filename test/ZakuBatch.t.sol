@@ -64,7 +64,7 @@ contract ZakuBatchTest is TestFhevm {
     }
 
     function _fillSize(uint256 matchId, uint256 pk) internal returns (uint64) {
-        (,,, , euint64 fillSize) = pool.getMatch(matchId);
+        (,,,, euint64 fillSize) = pool.getMatch(matchId);
         return decrypt(fillSize, address(pool), pk);
     }
 
