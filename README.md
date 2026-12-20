@@ -202,7 +202,7 @@ the sealed handles, then a second wallet relays it on-chain as
   the other side of the book, not read in a report.
 
 **Validation status (honest):** problem ✅ (citations + first-hand
-experience) · solution ✅ (46 tests, two-wallet E2E, live testnet demo) ·
+experience) · solution ✅ (52 tests, two-wallet E2E, live testnet demo) ·
 desk demand ⏳ **not yet measured** — we claim no interviews we didn't
 do; the post-hackathon step is running the live demo with real desks and
 recording what they actually say.
@@ -228,13 +228,19 @@ recording what they actually say.
 
 ## Roadmap (after the hackathon)
 
-Honest order of what comes next — **none of this is built yet**:
+Honest order of what comes next — items 1–2 started in v4 (what is
+shipped is marked; what remains is stated):
 
-1. **Settlement attestation for the NGN leg** — release the confidential
-   token only after both sides (or an attestation) confirm the off-chain
-   payment; today the NGN leg is off-chain by design.
-2. **Stake- or rate-limited matching** — keep matching permissionless but
-   make tape spam expensive (THREAT-MODEL §5.2e).
+1. **Gate token release on the settlement attestation** — v4 shipped
+   the attestation itself (`confirmSettlement`: both makers record the
+   off-chain NGN leg as settled, mutual confirmation on-chain); what is
+   NOT built: the confidential token still releases on a manual seller
+   action — make release conditional on both sides attesting (escrow
+   design, post-hackathon).
+2. **Stake-based matching economics** — v4 shipped a rate limit (one
+   match attempt per address per 15s on both match paths,
+   THREAT-MODEL §5.2e); what remains is making spam *expensive*
+   (stake/slash) if the cooldown proves too soft.
 3. **Desk validation** — run the live demo with real Nigerian P2P desks
    and record what they actually say (the measurement we refuse to fake).
 4. **Audit + mainnet numbers** before any real value touches the pool.

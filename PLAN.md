@@ -277,7 +277,12 @@ Done so far (all before the Dec 24 window):
   `matchQuotes` + `batchCross`, `MatchRateLimited`). Broadcast:
   `--legacy --gas-price 3000000000`, 2,370,274 gas, 0.1 gwei effective.
   Suites green: 47 local + 5 fork = 52 total. Demo: CONFIRM NGN PAID
-  tape action + live cooldown countdown on the match buttons.
+  tape action + live cooldown countdown on the match buttons. Docs:
+  address sweep (README/PLAN/JUDGING), counts → 52, JUDGING gained the
+  measured gas/HCU tables + the six-gap mainnet-readiness table,
+  THREAT-MODEL §5.2e (rate limit shipped) and §5.3 (attestation)
+  updated, README roadmap items 1–2 marked shipped-in-v4 with what
+  remains.
 - **V3 LIVE ON CHAIN 97 (2026-12-19):** batch-crossing build at
   `0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195` — supersedes v2 (below);
   v2 and v1 stay on-chain. Broadcast: `--legacy --gas-price 3000000000`,

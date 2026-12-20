@@ -48,11 +48,12 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 **[DONE]**
 - Two sealed quotes → match on ciphertext → both makers reveal → fill
   decrypts to the pair only: `test_fullFlowOnLiveBscTestnetStack` (real
-  BSC testnet FHEVM stack via fork). 46 tests total: 41 local green
-  against v3, the 5 fork suites green at v2 (single-pair path unchanged
-  in v3 — not re-run, data budget).
+  BSC testnet FHEVM stack via fork). 52 tests total: 47 local green
+  against v4 (settlement-attestation + rate-limit suites included), the
+  5 fork suites green locally and on every CI push (public annotations
+  name any failing test; run 27 green, forge 1.11.0).
 - **Batch crossing (v3):** `batchCross` puts up to 6 sealed quotes
-  through every cross-maker pair in one tx — 14 tests in `ZakuBatch.t.sol`
+  through every cross-maker pair in one tx — 15 tests in `ZakuBatch.t.sol`
   (running remaining no-over-fill, `MAX_BATCH` vs the HCU cap,
   all-or-nothing validation, per-match consent), demo step 3 gained a
   multi-select + **CROSS BATCH** button.
@@ -62,8 +63,7 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 - Deploy **live on chain 97**: `ZakuPool` = `0xf8195d93567718F182A46BB207ae045Bc4c93B1d`
   (v4 settlement attestation + 15s match rate limit; supersedes v3 `0x0bFf…`,
   v2 `0xBa01…` and v1 `0xd8C66…`, which stay on-chain). (`forge script
-  script/Deploy.s.sol --broadcast --legacy --gas-price 3000000000`,
-  --gas-price 3000000000`).
+  script/Deploy.s.sol --broadcast --legacy --gas-price 3000000000`).
 - Web demo: connect → seal → match → open (both makers) → reveal →
   observer view, `npm run build` green, loads with zero console errors.
 - **Full browser E2E through the real UI, two wallets, live chain (2026-12-18):**
@@ -91,11 +91,14 @@ step in plain language.
 
 ## Mainnet readiness
 
-**Evidence:** `README.md` §Test/§Deploy, this table.
+**Evidence:** `README.md` §Test/§Deploy, the gas tables below, and the
+gap table (the six deductions we raised against this build ourselves —
+nothing hidden, each with status and path).
 
-- Clean, commented, tested code: 46 tests including live-stack E2E, a
-  confidential-settlement E2E, the signed-mandate suite, and the batch
-  suite; deploy script; pinned toolchain (`foundry.toml`).
+- Clean, commented, tested code: 52 tests including live-stack E2E, a
+  confidential-settlement E2E, the signed-mandate suite, the batch
+  suite, and the v4 settlement-attestation + rate-limit suites; deploy
+  script; pinned toolchain (`foundry.toml`).
 - **Path to production:** `ZamaBscConfig` already covers chainId 56 —
   BSC *mainnet* FHEVM stack exists (`bnb_smart_chain`), so the same code
   deploys there with a config/chain switch and no contract changes.
@@ -104,6 +107,45 @@ step in plain language.
   agent-mandate **UI** shipped (step 5 in the demo: maker signs an
   EIP-712 mandate, agent wallet relays via `submitQuoteFor`); no
   admin/upgrade (deliberate for a demo pool).
+
+### Gas (measured, not estimated)
+
+Real deploy receipts (BSC testnet, chain 97):
+
+| Version | Deploy gas | What shipped |
+|---|---|---|
+| v4 (current) | 2,370,274 | settlement attestation + 15s match rate limit |
+| v3 | 2,135,181 | batch crossing |
+| v2 | 1,777,341 | consent-to-open |
+| v1 | ~1,640,000 | signed-mandate build |
+
+Per operation — `forge test --gas-report` on the local Fhevm test
+stack (same bytecode, local deployment; cheap-min values are revert
+paths, medians are the successful path):
+
+| Operation | Median gas | Max gas |
+|---|---|---|
+| `submitQuote` (seal a quote) | 337,720 | 354,832 |
+| `matchQuotes` (match on ciphertext) | 673,935 | 673,935 |
+| `batchCross` (up to 6 quotes) | 716,525 | 7,242,471 (MAX_BATCH worst case) |
+| `reveal` (consent to open) | 61,073 | 568,691 (second consent grants + consumes) |
+| `confirmSettlement` (v4 attestation) | 41,712 | 67,393 |
+| `cancelQuote` | 28,052 | 30,188 |
+
+**HCU:** the local stack caps 20M HCU per transaction; the
+MAX_BATCH worst-case test (10.03M gas, 15 pairs) is sized against
+that cap — a full batch stays inside one transaction's FHE budget.
+
+### The six honest gaps → status → path
+
+| Gap (self-identified) | Status | Why it is honest | Path |
+|---|---|---|---|
+| NGN leg is off-chain — no settlement record on-chain | **[SHIPPED v4]** `confirmSettlement`: both makers of an OPEN match attest the off-chain payment settled; `SettlementCompleted` fires on mutual confirmation. 4 tests + demo **CONFIRM NGN PAID** action | The contract cannot see bank transfers — this attests, it never enforces (no escrow) | Gate confidential-token release on both attesting (escrow design) — roadmap 1 |
+| Test settlement asset is `cUSDCMock`, not real money | **by rule** — testnet-only hackathon, no real funds permitted | Real USDC behind the same wrapper is one address swap | Mainnet deploy uses real USDC — roadmap 4 |
+| No audit, no mainnet deployment | **by rule** — testnet-only submission | `ZamaBscConfig` already resolves chainId 56; code deploys unchanged | Audit + mainnet numbers before real value — roadmap 4 |
+| Desk validation not done | **[NEXT]** — no interview is claimed anywhere (README "Validation status" says ⏳ honestly) | We refuse to fabricate market validation | Run the live demo with real Nigerian desks, record what they say — roadmap 3 |
+| Bilateral/batch matching, not an order book | **deliberate** — a dark pool matches counterparties; a book would be a different product | `batchCross` already crosses every maker pair in one tx without publishing a book | RFQ desk UX; price-priority only if desks ask — roadmap 5 |
+| Metadata public (addresses, existence, timing, gas) | **accepted residual** — full leak inventory in THREAT-MODEL §5.1 | Terms, prices and sizes stay sealed; full metadata privacy needs private ordering, out of scope | Private relay research post-hackathon |
 
 ## Submission checklist → status
 

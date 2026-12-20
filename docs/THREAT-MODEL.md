@@ -127,8 +127,17 @@ trader's activity across quotes they own — same leak class as §4.7.
 pairs (gas-heavy FHE work, no value extracted). It costs them gas and emits
 events that pollute the tape. Since v2 it changes **nothing else**: no
 decryption (§5.3), no burn (`active` is never touched by matching), no
-victim funds, no victim order destroyed. Not free for the attacker; not
-prevented by us. Self-match (wash trading) *is* prevented.
+victim funds, no victim order destroyed. **Since v4** matching is bounded
+per address: one attempt per `MATCH_COOLDOWN = 15` seconds on both
+`matchQuotes` and `batchCross` (`MatchRateLimited`) — matching stays
+permissionless, tape spam is capped at ~4 attempts/minute/address.
+Time-based only: no stake, no allowlist (both rejected as scope
+pre-deadline). The cooldown is written at tx entry and rolls back with
+any revert below it; the `lastMatchAt != 0` guard means "never matched"
+always passes regardless of timestamp. Not free for the attacker, and
+since v4 not unbounded either. Self-match (wash trading) *is* prevented.
+Tested: `test_matchRateLimited_perCallerCooldown`,
+`test_batchRateLimited_perCallerCooldown`.
 
 ### 5.3 Probing & pinging — the forced-counterparty attack
 
@@ -189,8 +198,16 @@ versions in `ZakuPoolForkTest`.
 - `MatchCreated` spam remains possible (gas-funded tape pollution, §5.2e);
   it reveals nothing and burns nothing.
 - Consent is not settlement enforcement: a party who opens may still fail
-  to pay off-chain — out of scope (no escrow/atomic swap in this build),
-  stated in README scope.
+  to pay off-chain — no escrow/atomic swap in this build, stated in
+  README scope. **v4 adds the attestation**: both makers may
+  `confirmSettlement(matchId)` — a mutual on-chain record that the
+  off-chain NGN leg settled (`SettlementCompleted` fires when both
+  confirm, one confirmation per party, only once the match is open).
+  It records, it does not enforce: the contract cannot see bank
+  transfers. Tested: `test_settlementAttestation_bothPartiesComplete`,
+  `test_settlementConfirm_requiresOpenMatch`,
+  `test_settlementConfirm_notMakerReverts`,
+  `test_settlementConfirm_twiceReverts`.
 - A **stale match** (created before an earlier match on the same quote
   was opened) decrypts a fill computed against pre-consumption remaining —
   the over-claim is visible to the quote's maker, who holds both fills.
