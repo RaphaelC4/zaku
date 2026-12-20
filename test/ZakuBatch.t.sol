@@ -384,4 +384,27 @@ contract ZakuBatchTest is TestFhevm {
             .call(abi.encodeWithSignature("extDecryptUint64(bytes32,uint256)", euint64.unwrap(fillSize), charliePk));
         assertFalse(ok, "third maker stays out");
     }
+
+    // --- batchCross shares the per-caller match cooldown -------------------
+
+    function test_batchRateLimited_perCallerCooldown() public {
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        uint256[] memory ids = new uint256[](2);
+        ids[0] = buyId;
+        ids[1] = sellId;
+
+        pool.batchCross(ids); // first batch: allowed, records the tick
+        assertEq(pool.matchCount(), 1, "first batch recorded");
+
+        // same caller inside the cooldown: bounded
+        vm.expectRevert(ZakuPool.MatchRateLimited.selector);
+        pool.batchCross(ids);
+        assertEq(pool.matchCount(), 1, "rate-limited batch records nothing");
+
+        // after the cooldown the same caller batches again
+        vm.warp(block.timestamp + pool.MATCH_COOLDOWN());
+        pool.batchCross(ids);
+        assertEq(pool.matchCount(), 2, "cooldown elapsed, batching resumes");
+    }
 }

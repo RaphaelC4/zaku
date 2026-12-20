@@ -67,6 +67,26 @@ contract ZakuPool is ZamaBscConfig {
     ///      pending open request.
     mapping(uint256 => mapping(address => bool)) public revealed;
 
+    /// @dev Settlement attestation for the off-chain NGN leg: once a match
+    ///      is OPEN (both makers revealed), each maker may attest that the
+    ///      off-chain payment settled. The contract cannot verify bank
+    ///      transfers — this records MUTUAL confirmation on-chain and
+    ///      nothing more: no escrow, no enforcement (see docs/THREAT-MODEL.md
+    ///      §5.3). Meaningful only for a crossed fill — the pair knows
+    ///      after reveal; confirming a non-crossed match is mutual noise.
+    mapping(uint256 => mapping(address => bool)) public settlementConfirmed;
+
+    // --- match-attempt rate limit (tape-spam control — THREAT-MODEL §5.2e) --
+    //
+    //      Matching stays permissionless, but one address may only attempt
+    //      one match tx per MATCH_COOLDOWN seconds (both matchQuotes and
+    //      batchCross). Purely time-based: no stake, no allowlist — those
+    //      were rejected as scope/appropriateness pre-deadline. Bounded at
+    //      1 attempt / 15s / address, cheap enough never to block a human
+    //      demo flow.
+    uint256 public constant MATCH_COOLDOWN = 15;
+    mapping(address => uint256) public lastMatchAt;
+
     // --- signed mandate (agent path — see docs/THREAT-MODEL.md §7) ----------
     //
     //      FHE hides the terms; the EIP-712 signature binds them. The maker
@@ -98,6 +118,8 @@ contract ZakuPool is ZamaBscConfig {
     event MatchCreated(uint256 indexed matchId, uint256 indexed quoteA, uint256 indexed quoteB);
     event RevealRequested(uint256 indexed matchId, address indexed maker);
     event MatchOpened(uint256 indexed matchId);
+    event SettlementConfirmed(uint256 indexed matchId, address indexed party);
+    event SettlementCompleted(uint256 indexed matchId);
 
     error InvalidQuote();
     error NotMaker();
@@ -105,6 +127,9 @@ contract ZakuPool is ZamaBscConfig {
     error Expired();
     error Inactive();
     error AlreadyRevealed();
+    error NotOpened();
+    error AlreadyConfirmed();
+    error MatchRateLimited();
     error InvalidSignature();
     error MandateAlreadyUsed();
     error BatchTooLarge();
@@ -269,6 +294,7 @@ contract ZakuPool is ZamaBscConfig {
     ///         - both quotes must still carry encrypted remaining size
     ///         - fill = midpoint, size = min(remaining), zeroed when no match
     function matchQuotes(uint256 quoteIdA, uint256 quoteIdB) external returns (uint256 matchId) {
+        _enforceMatchRate();
         if (quoteIdA == quoteIdB) revert InvalidQuote();
         Quote storage qa = _quotes[quoteIdA];
         Quote storage qb = _quotes[quoteIdB];
@@ -313,6 +339,7 @@ contract ZakuPool is ZamaBscConfig {
     ///         midpoint. Price-priority allocation needs encrypted sorting
     ///         (= a matching engine) and stays out of scope.
     function batchCross(uint256[] calldata quoteIds) external {
+        _enforceMatchRate();
         if (quoteIds.length < 2) revert InvalidQuote();
         if (quoteIds.length > MAX_BATCH) revert BatchTooLarge();
 
@@ -397,6 +424,55 @@ contract ZakuPool is ZamaBscConfig {
         qb.remaining = _consumeRemaining(qb.remaining, m.fillSize, qb.maker);
 
         emit MatchOpened(matchId);
+    }
+
+    /// @notice Settlement attestation: the maker of either side of an OPEN
+    ///         match records that the off-chain NGN leg settled. When both
+    ///         sides have confirmed, SettlementCompleted fires — a public,
+    ///         on-chain record of mutual settlement confirmation.
+    ///
+    /// @dev    Honest limits (docs/THREAT-MODEL.md §5.3): the contract
+    ///         cannot see bank transfers, so this attests — it does not
+    ///         enforce. Requires the match to be open (both reveals) so a
+    ///         party can only attest to a fill it was allowed to see.
+    ///         One confirmation per party per match.
+    function confirmSettlement(uint256 matchId) external {
+        Match storage m = _matches[matchId];
+        Quote storage qa = _quotes[m.quoteA];
+        Quote storage qb = _quotes[m.quoteB];
+
+        bool isA = msg.sender == qa.maker;
+        bool isB = msg.sender == qb.maker;
+        if (!isA && !isB) revert NotMaker();
+        if (!revealed[matchId][qa.maker] || !revealed[matchId][qb.maker]) revert NotOpened();
+        if (settlementConfirmed[matchId][msg.sender]) revert AlreadyConfirmed();
+
+        settlementConfirmed[matchId][msg.sender] = true;
+        emit SettlementConfirmed(matchId, msg.sender);
+        if (settlementConfirmed[matchId][qa.maker] && settlementConfirmed[matchId][qb.maker]) {
+            emit SettlementCompleted(matchId);
+        }
+    }
+
+    /// @notice True once BOTH makers have attested to settling this match.
+    ///         (Demo/UI convenience — the raw flags are the public
+    ///         `settlementConfirmed` getters.)
+    function settlementComplete(uint256 matchId) external view returns (bool) {
+        Match storage m = _matches[matchId];
+        return
+            settlementConfirmed[matchId][_quotes[m.quoteA].maker]
+                && settlementConfirmed[matchId][_quotes[m.quoteB].maker];
+    }
+
+    /// @dev Per-address cooldown for match attempts (matchQuotes and
+    ///      batchCross). The `lastMatchAt != 0` guard treats "never
+    ///      matched" as always allowed regardless of timestamp. State is
+    ///      written before validation; a revert below rolls it back, and a
+    ///      rate-limited caller correctly gets MatchRateLimited first.
+    function _enforceMatchRate() private {
+        uint256 last = lastMatchAt[msg.sender];
+        if (last != 0 && block.timestamp < last + MATCH_COOLDOWN) revert MatchRateLimited();
+        lastMatchAt[msg.sender] = block.timestamp;
     }
 
     /// @dev remaining -= fill, never below zero. Clamp the fill first,

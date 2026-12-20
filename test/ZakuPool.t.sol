@@ -292,6 +292,7 @@ contract ZakuPoolTest is TestFhevm {
         pool.matchQuotes(buyId, sellId);
         _open(0);
 
+        vm.warp(block.timestamp + pool.MATCH_COOLDOWN()); // per-caller match cooldown
         pool.matchQuotes(buyId, sellId);
         _open(1);
 
@@ -313,6 +314,7 @@ contract ZakuPoolTest is TestFhevm {
 
         // charlie sells 5 against alice's leftover 4 → fill = min(4,5) = 4
         uint256 sell2 = _submit(charlie, false, 80, 5, 1 hours);
+        vm.warp(block.timestamp + pool.MATCH_COOLDOWN()); // per-caller match cooldown
         pool.matchQuotes(buyId, sell2);
         _open(1);
 
@@ -337,6 +339,7 @@ contract ZakuPoolTest is TestFhevm {
         uint256 sellId = _submit(bob, false, 90, 6, 1 hours); // fill 6 @ 95
         uint256 sell2 = _submit(charlie, false, 80, 5, 1 hours); // stale fill 5 @ 90
         pool.matchQuotes(buyId, sellId);
+        vm.warp(block.timestamp + pool.MATCH_COOLDOWN()); // per-caller match cooldown
         pool.matchQuotes(buyId, sell2); // both created before any reveal
 
         _open(0); // alice 10 -> 4
@@ -369,6 +372,7 @@ contract ZakuPoolTest is TestFhevm {
 
         // a real counterparty crosses alice's surviving quote
         uint256 sell2 = _submit(bob, false, 70, 3, 1 hours);
+        vm.warp(block.timestamp + pool.MATCH_COOLDOWN()); // per-caller match cooldown
         pool.matchQuotes(buyId, sell2);
         _open(1);
 
@@ -429,5 +433,97 @@ contract ZakuPoolTest is TestFhevm {
         vm.prank(charlie);
         vm.expectRevert(ZakuPool.NotMaker.selector);
         pool.cancelQuote(buyId);
+    }
+
+    // --- settlement attestation (off-chain NGN leg) -------------------------
+    //
+    //      Both makers of an OPEN match may attest that the off-chain
+    //      payment settled; mutual attestation fires SettlementCompleted.
+    //      Attests, never enforces — no escrow (THREAT-MODEL §5.3).
+
+    function test_settlementAttestation_bothPartiesComplete() public {
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+        _open(0);
+
+        // alice attests first — incomplete until bob does too
+        vm.prank(alice);
+        pool.confirmSettlement(0);
+        assertTrue(pool.settlementConfirmed(0, alice), "alice's attestation recorded");
+        assertFalse(pool.settlementConfirmed(0, bob), "bob has not attested");
+        assertFalse(pool.settlementComplete(0), "one attestation is not settlement");
+
+        vm.prank(bob);
+        pool.confirmSettlement(0);
+        assertTrue(pool.settlementConfirmed(0, bob), "bob's attestation recorded");
+        assertTrue(pool.settlementComplete(0), "mutual settlement recorded on-chain");
+    }
+
+    function test_settlementConfirm_requiresOpenMatch() public {
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+
+        // sealed: nobody may attest to a fill the party cannot see yet
+        vm.prank(alice);
+        vm.expectRevert(ZakuPool.NotOpened.selector);
+        pool.confirmSettlement(0);
+
+        // one-sided reveal is still not open
+        vm.prank(alice);
+        pool.reveal(0);
+        vm.prank(alice);
+        vm.expectRevert(ZakuPool.NotOpened.selector);
+        pool.confirmSettlement(0);
+    }
+
+    function test_settlementConfirm_notMakerReverts() public {
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+        _open(0);
+
+        vm.prank(charlie);
+        vm.expectRevert(ZakuPool.NotMaker.selector);
+        pool.confirmSettlement(0);
+    }
+
+    function test_settlementConfirm_twiceReverts() public {
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+        _open(0);
+
+        vm.prank(alice);
+        pool.confirmSettlement(0);
+        vm.prank(alice);
+        vm.expectRevert(ZakuPool.AlreadyConfirmed.selector);
+        pool.confirmSettlement(0);
+    }
+
+    // --- match-attempt rate limit (tape-spam control, §5.2e) ---------------
+
+    function test_matchRateLimited_perCallerCooldown() public {
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+
+        pool.matchQuotes(buyId, sellId); // first attempt: allowed, records the tick
+        assertEq(pool.matchCount(), 1, "first match recorded");
+
+        // same caller inside the cooldown: bounded, nothing recorded
+        vm.expectRevert(ZakuPool.MatchRateLimited.selector);
+        pool.matchQuotes(buyId, sellId);
+        assertEq(pool.matchCount(), 1, "rate-limited attempt records nothing");
+
+        // the cooldown is PER CALLER — another address matches immediately
+        vm.prank(charlie);
+        pool.matchQuotes(buyId, sellId);
+        assertEq(pool.matchCount(), 2, "other callers unaffected");
+
+        // after the cooldown the first caller may match again
+        vm.warp(block.timestamp + pool.MATCH_COOLDOWN());
+        pool.matchQuotes(buyId, sellId);
+        assertEq(pool.matchCount(), 3, "cooldown elapsed, matching resumes");
     }
 }
