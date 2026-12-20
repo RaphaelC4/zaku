@@ -526,4 +526,124 @@ contract ZakuPoolTest is TestFhevm {
         pool.matchQuotes(buyId, sellId);
         assertEq(pool.matchCount(), 3, "cooldown elapsed, matching resumes");
     }
+
+    // --- fuzz: fill math & saturating consumption --------------------------
+    //
+    //      _consumeRemaining clamps the fill BEFORE subtracting (FHE.sub is
+    //      modular), so encrypted remaining hits the floor and never
+    //      underflows. These fuzz the public path and assert the observable
+    //      invariants: fill = min(size), each remaining drops by exactly the
+    //      fill, and a batch never over-fills a maker across pairs. Sizes are
+    //      bound to 1..10_000 — the math is size-independent, the bound
+    //      keeps runs fast and the counterexamples readable.
+
+    /// Bilateral: fill = min(buy, sell); both makers' remaining conserves
+    /// exactly (the saturating path runs whenever one side is larger).
+    function test_fuzz_bilateralFillIsMinAndRemainingConserves(uint64 buySize, uint64 sellSize) public {
+        uint64 b = uint64(bound(buySize, 1, 10_000));
+        uint64 s = uint64(bound(sellSize, 1, 10_000));
+
+        uint256 buyId = _submit(alice, true, 100, b, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, s, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+        _open(0);
+
+        (,, ebool matched,, euint64 fillSize) = pool.getMatch(0);
+        assertTrue(decrypt(matched, address(pool), alicePk), "crossing prices always match");
+
+        uint64 fill = decrypt(fillSize, address(pool), alicePk);
+        assertEq(fill, b < s ? b : s, "fill = min(buy, sell) - no overfill either side");
+
+        (,,,,, euint64 remBuy) = pool.getQuote(buyId);
+        (,,,,, euint64 remSell) = pool.getQuote(sellId);
+        assertEq(decrypt(remBuy, address(pool), alicePk), b - fill, "buyer remaining = size - fill");
+        assertEq(decrypt(remSell, address(pool), bobPk), s - fill, "seller remaining = size - fill");
+    }
+
+    /// Batch: the second pair fills against the RUNNING remaining (100 →
+    /// 60 + 40 shape for any sizes); total fill = min(buy, sellers) —
+    /// nothing lost, nothing over-claimed; buyer's storage remaining after
+    /// both opens is exactly what was not filled.
+    function test_fuzz_batchRunningRemainingConservesAcrossPairs(uint64 buySize, uint64 s1, uint64 s2) public {
+        uint64 b = uint64(bound(buySize, 1, 10_000));
+        uint64 x = uint64(bound(s1, 1, 10_000));
+        uint64 y = uint64(bound(s2, 1, 10_000));
+
+        uint256 buyId = _submit(alice, true, 100, b, 1 hours);
+        {
+            uint256 sell1 = _submit(bob, false, 90, x, 1 hours);
+            uint256 sell2 = _submit(charlie, false, 90, y, 1 hours);
+            uint256[] memory ids = new uint256[](3);
+            ids[0] = buyId;
+            ids[1] = sell1;
+            ids[2] = sell2;
+            pool.batchCross(ids); // pair order: (buy,s1) -> match 0, (buy,s2) -> match 1,
+            // (s1,s2) same side -> zeroed match 2 (left sealed, irrelevant here)
+        }
+        _open(0);
+        _open(1);
+
+        uint64 fill0;
+        uint64 fill1;
+        {
+            (,, ebool m0,, euint64 f0) = pool.getMatch(0);
+            (,, ebool m1,, euint64 f1) = pool.getMatch(1);
+            assertTrue(decrypt(m0, address(pool), alicePk), "first pair crosses");
+            fill0 = decrypt(f0, address(pool), alicePk);
+            fill1 = decrypt(f1, address(pool), alicePk);
+            // pair 2's verdict truthfully follows the running remaining:
+            // zeroed exactly when seller1 exhausted the buyer (y >= 1 always)
+            assertEq(decrypt(m1, address(pool), alicePk), x < b, "verdict = buyer still has size");
+        }
+
+        uint64 exp0 = b < x ? b : x;
+        assertEq(fill0, exp0, "first pair fills min(buy, seller1)");
+        assertEq(fill1, b - exp0 < y ? b - exp0 : y, "second pair fills against the RUNNING remaining");
+        assertLe(uint256(fill0) + uint256(fill1), uint256(b), "buyer never overfilled across pairs");
+        uint64 sellersTotal = x + y;
+        assertEq(fill0 + fill1, b < sellersTotal ? b : sellersTotal, "total = min(buy, sum of sellers)");
+
+        (,,,,, euint64 remBuy) = pool.getQuote(buyId);
+        assertEq(
+            decrypt(remBuy, address(pool), alicePk), b - fill0 - fill1, "buyer remaining conserves after both opens"
+        );
+    }
+
+    /// Saturation: first seller covers the ENTIRE buy size → the running
+    /// remaining hits zero and the second pair must fill 0 with matched=false.
+    /// A non-clamping sub would underflow and revert this test — passing IS
+    /// the no-underflow proof, at the exact boundary the clamp protects.
+    function test_fuzz_batchSaturation_exhaustedBuyerZeroesNeverUnderflows(uint64 buySize, uint64 s1, uint64 s2)
+        public
+    {
+        uint64 b = uint64(bound(buySize, 1, 10_000));
+        uint64 x = uint64(bound(s1, b, 10_000)); // seller1 covers the whole buy size
+        uint64 y = uint64(bound(s2, 1, 10_000));
+
+        uint256 buyId = _submit(alice, true, 100, b, 1 hours);
+        {
+            uint256 sell1 = _submit(bob, false, 90, x, 1 hours);
+            uint256 sell2 = _submit(charlie, false, 90, y, 1 hours);
+            uint256[] memory ids = new uint256[](3);
+            ids[0] = buyId;
+            ids[1] = sell1;
+            ids[2] = sell2;
+            pool.batchCross(ids);
+        }
+        _open(0);
+        _open(1);
+
+        {
+            (,, ebool m0,, euint64 f0) = pool.getMatch(0);
+            (,, ebool m1,, euint64 f1) = pool.getMatch(1);
+            assertTrue(decrypt(m0, address(pool), alicePk), "seller1 crosses the full buy size");
+            assertEq(decrypt(f0, address(pool), alicePk), b, "seller1 absorbs the entire buy size");
+
+            assertFalse(decrypt(m1, address(pool), alicePk), "exhausted buyer cannot cross the second pair");
+            assertEq(decrypt(f1, address(pool), alicePk), 0, "saturating: second fill is exactly zero");
+        }
+
+        (,,,,, euint64 remBuy) = pool.getQuote(buyId);
+        assertEq(decrypt(remBuy, address(pool), alicePk), 0, "buyer remaining floored at zero, never underflowed");
+    }
 }

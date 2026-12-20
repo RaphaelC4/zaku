@@ -202,7 +202,7 @@ the sealed handles, then a second wallet relays it on-chain as
   the other side of the book, not read in a report.
 
 **Validation status (honest):** problem ✅ (citations + first-hand
-experience) · solution ✅ (52 tests, two-wallet E2E, live testnet demo) ·
+experience) · solution ✅ (55 tests, two-wallet E2E, live testnet demo) ·
 desk demand ⏳ **not yet measured** — we claim no interviews we didn't
 do; the post-hackathon step is running the live demo with real desks and
 recording what they actually say.

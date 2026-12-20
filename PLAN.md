@@ -276,9 +276,11 @@ Done so far (all before the Dec 24 window):
   and a per-caller match rate limit (`MATCH_COOLDOWN = 15s` shared by
   `matchQuotes` + `batchCross`, `MatchRateLimited`). Broadcast:
   `--legacy --gas-price 3000000000`, 2,370,274 gas, 0.1 gwei effective.
-  Suites green: 47 local + 5 fork = 52 total. Demo: CONFIRM NGN PAID
-  tape action + live cooldown countdown on the match buttons. Docs:
-  address sweep (README/PLAN/JUDGING), counts → 52, JUDGING gained the
+  Suites green: 50 local + 5 fork = 55 total (3 fuzz properties x 64
+  runs: fill = min, batch running-remaining conservation, saturating
+  consumption). Demo: CONFIRM NGN PAID tape action + live cooldown
+  countdown on the match buttons. Docs:
+  address sweep (README/PLAN/JUDGING), counts → 55, JUDGING gained the
   measured gas/HCU tables + the six-gap mainnet-readiness table,
   THREAT-MODEL §5.2e (rate limit shipped) and §5.3 (attestation)
   updated, README roadmap items 1–2 marked shipped-in-v4 with what

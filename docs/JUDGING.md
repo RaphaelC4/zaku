@@ -48,10 +48,11 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 **[DONE]**
 - Two sealed quotes → match on ciphertext → both makers reveal → fill
   decrypts to the pair only: `test_fullFlowOnLiveBscTestnetStack` (real
-  BSC testnet FHEVM stack via fork). 52 tests total: 47 local green
-  against v4 (settlement-attestation + rate-limit suites included), the
-  5 fork suites green locally and on every CI push (public annotations
-  name any failing test; run 27 green, forge 1.11.0).
+  BSC testnet FHEVM stack via fork). 55 tests total: 50 local green
+  against v4 (settlement-attestation, rate-limit and fuzz suites
+  included), the 5 fork suites green locally and on every CI push
+  (public annotations name any failing test; run 27 green, forge
+  1.11.0).
 - **Batch crossing (v3):** `batchCross` puts up to 6 sealed quotes
   through every cross-maker pair in one tx — 15 tests in `ZakuBatch.t.sol`
   (running remaining no-over-fill, `MAX_BATCH` vs the HCU cap,
@@ -95,9 +96,11 @@ step in plain language.
 gap table (the six deductions we raised against this build ourselves —
 nothing hidden, each with status and path).
 
-- Clean, commented, tested code: 52 tests including live-stack E2E, a
+- Clean, commented, tested code: 55 tests including live-stack E2E, a
   confidential-settlement E2E, the signed-mandate suite, the batch
-  suite, and the v4 settlement-attestation + rate-limit suites; deploy
+  suite, the v4 settlement-attestation + rate-limit suites, and 3 fuzz
+  properties x 64 runs (fill = min, batch remaining conservation,
+  saturating consumption — no underflow at the clamp boundary); deploy
   script; pinned toolchain (`foundry.toml`).
 - **Path to production:** `ZamaBscConfig` already covers chainId 56 —
   BSC *mainnet* FHEVM stack exists (`bnb_smart_chain`), so the same code
