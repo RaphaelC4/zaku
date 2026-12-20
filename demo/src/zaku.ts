@@ -88,6 +88,30 @@ export const ZAKU_ABI = [
   },
   {
     type: "function",
+    name: "confirmSettlement",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "settlementConfirmed",
+    stateMutability: "view",
+    inputs: [
+      { name: "matchId", type: "uint256" },
+      { name: "party", type: "address" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
+    name: "settlementComplete",
+    stateMutability: "view",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
     name: "quoteCount",
     stateMutability: "view",
     inputs: [],
@@ -437,6 +461,33 @@ export async function hasRevealed(session: Session, matchId: number, who: `0x${s
     address: ZAKU_ADDRESS,
     abi: ZAKU_ABI,
     functionName: "revealed",
+    args: [BigInt(matchId), who],
+  });
+}
+
+/**
+ * Settlement attestation: this maker records that the off-chain NGN leg
+ * settled. Only works once the match is OPEN (both reveals); when both
+ * sides confirm, the contract emits SettlementCompleted. Attests — the
+ * contract cannot see bank transfers, it never enforces.
+ */
+export async function runConfirmSettlement(session: Session, matchId: number): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "confirmSettlement",
+    args: [BigInt(matchId)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Public attestation flag: has this party confirmed settlement? */
+export async function hasConfirmedSettlement(session: Session, matchId: number, who: `0x${string}`): Promise<boolean> {
+  return session.publicClient.readContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "settlementConfirmed",
     args: [BigInt(matchId), who],
   });
 }

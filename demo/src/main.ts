@@ -18,6 +18,8 @@ import {
   BATCH_MAX,
   openMatch,
   hasRevealed,
+  runConfirmSettlement,
+  hasConfirmedSettlement,
   cancelQuote,
   readQuote,
   readMatch,
@@ -87,6 +89,13 @@ let matches: MatchRow[] = [];
 const reveals = new Map<number, FillReveal>();
 // consent-to-open state per match: [maker-of-quoteA opened, maker-of-quoteB opened]
 const opens = new Map<number, [boolean, boolean]>();
+// settlement attestation per match: [maker-of-quoteA confirmed, maker-of-quoteB confirmed]
+const settleConf = new Map<number, [boolean, boolean]>();
+// per-wallet match cooldown — mirrors ZakuPool.MATCH_COOLDOWN (15s between
+// match attempts from one address). Disables the match buttons with a live
+// countdown instead of letting the judge hit MatchRateLimited.
+const MATCH_COOLDOWN_S = 15;
+let matchCooldownUntil = 0;
 // tape picker: first quote picked, waiting for the second
 let pickId: number | null = null;
 // batch selection: up to BATCH_MAX quotes crossed in ONE batchCross tx
@@ -128,6 +137,15 @@ function log(msg: string, kind: "ok" | "err" | "" = ""): void {
 function errText(e: unknown): string {
   if (e instanceof Error) return e.message;
   return String(e);
+}
+
+/** The contract's MatchRateLimited custom error as a human sentence. */
+function matchErrText(e: unknown): string {
+  const t = errText(e);
+  if (t.includes("MatchRateLimited")) {
+    return `cooldown — the pool allows one match attempt per ${MATCH_COOLDOWN_S}s per wallet; retry in a moment`;
+  }
+  return t;
 }
 
 function toScaled6(input: string, label: string): bigint {
@@ -200,11 +218,20 @@ function setSide(next: "BUY" | "SELL"): void {
 
 function updateButtons(): void {
   const ready = session !== null && isDeployed;
+  const cdSecs = Math.ceil((matchCooldownUntil - Date.now()) / 1000);
+  const cooling = cdSecs > 0;
   sealBtn.disabled = !ready;
-  matchBtn.disabled = !ready;
+  matchBtn.disabled = !ready || cooling;
+  matchBtn.textContent = cooling ? `MATCH ON CIPHERTEXT · wait ${cdSecs}s` : "MATCH ON CIPHERTEXT";
   observerBtn.disabled = !(session !== null && matches.length > 0);
   updateBatchBar(ready);
   updateAgentState();
+}
+
+/** Arm the per-wallet match cooldown (mirrors the on-chain MATCH_COOLDOWN). */
+function armMatchCooldown(): void {
+  matchCooldownUntil = Date.now() + MATCH_COOLDOWN_S * 1000;
+  updateButtons();
 }
 
 /** Step-3 batch bar: count + the same public pre-checks the contract runs
@@ -221,7 +248,10 @@ function updateBatchBar(ready: boolean): void {
   const oneMaker = sel.length > 0 && new Set(sel.map((q) => q.maker.toLowerCase())).size === 1;
 
   let why: string;
-  if (n === 0) why = "2–6 quotes → every cross-maker pair becomes a sealed match in ONE tx";
+  const cdSecs = Math.ceil((matchCooldownUntil - Date.now()) / 1000);
+  if (cdSecs > 0) {
+    why = `match cooldown ${cdSecs}s — the pool allows one match attempt per ${MATCH_COOLDOWN_S}s per wallet`;
+  } else if (n === 0) why = "2–6 quotes → every cross-maker pair becomes a sealed match in ONE tx";
   else if (n === 1) why = "pick at least one more sealed quote";
   else if (gone) why = `Q#${gone.id} is no longer active — untick it`;
   else if (stale) why = `Q#${stale.id} has expired — untick it`;
@@ -229,7 +259,7 @@ function updateBatchBar(ready: boolean): void {
   else why = `${n} quotes · every cross-maker pair becomes a sealed match in one tx — verdicts stay sealed until both makers open`;
 
   batchHint.textContent = why;
-  batchBtn.disabled = !(ready && n >= 2 && !gone && !stale && !oneMaker);
+  batchBtn.disabled = !(ready && cdSecs <= 0 && n >= 2 && !gone && !stale && !oneMaker);
 }
 
 /** Agent panel: mandate ready? connected wallet the right one? expired? */
@@ -355,24 +385,38 @@ function renderTape(): void {
 
       const sub = `<span class="tape-sub">Q#${m.quoteA} ${qa ? short(qa.maker) : "?"} · Q#${m.quoteB} ${qb ? short(qb.maker) : "?"}${party ? " · you are a party" : ""}</span>`;
 
-      let action: string;
+      const actions: string[] = [];
       if (rev) {
         const myQuote = isParty(qa) ? qa : isParty(qb) ? qb : undefined;
         const seller = !!myQuote && sideOf(myQuote.id) === "SELL";
         if (seller && isSettled(m.id)) {
-          action = `<span class="tape-void">SETTLED · ciphertext moved</span>`;
+          actions.push(`<span class="tape-void">SETTLED · ciphertext moved</span>`);
         } else if (seller) {
-          action = `<button class="btn btn-ghost" data-settle="${m.id}">SETTLE (seller)</button>`;
-        } else {
-          action = "";
+          actions.push(`<button class="btn btn-ghost" data-settle="${m.id}">SETTLE (seller)</button>`);
+        }
+
+        // settlement attestation (v4): each maker records the off-chain NGN
+        // leg as paid — mutual confirmation shows on-chain. Attests, never
+        // enforces: the contract cannot see bank transfers.
+        if (rev.matched) {
+          const conf = settleConf.get(m.id) ?? [false, false];
+          const mineIdx: number = isParty(qa) ? 0 : isParty(qb) ? 1 : -1;
+          const mine = mineIdx >= 0 && conf[mineIdx];
+          if (conf[0] && conf[1]) {
+            actions.push(`<span class="tape-void">NGN PAID ✓ · both sides confirmed</span>`);
+          } else if (mine) {
+            actions.push(`<span class="tape-void">you confirmed — waiting for counterparty</span>`);
+          } else if (mineIdx >= 0) {
+            actions.push(`<button class="btn btn-ghost" data-confirm="${m.id}">CONFIRM NGN PAID</button>`);
+          }
         }
       } else if (bothOpen) {
-        action = `<button class="btn btn-ghost" data-reveal="${m.id}">REVEAL FILL${party ? "" : " (you're not a party)"}</button>`;
+        actions.push(`<button class="btn btn-ghost" data-reveal="${m.id}">REVEAL FILL${party ? "" : " (you're not a party)"}</button>`);
       } else if (party && !mineOpen) {
-        action = `<button class="btn btn-ghost" data-open="${m.id}">OPEN MATCH</button>`;
-      } else {
-        action = "";
+        actions.push(`<button class="btn btn-ghost" data-open="${m.id}">OPEN MATCH</button>`);
       }
+
+      const action = actions.join(" ");
 
       return `<div class="${cls}"><div>${main}<br/>${sub}</div>${action}</div>`;
     })
@@ -386,6 +430,9 @@ function renderTape(): void {
   });
   tapeList.querySelectorAll<HTMLButtonElement>("[data-settle]").forEach((btn) => {
     btn.addEventListener("click", () => onSettle(Number(btn.dataset.settle)));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-confirm]").forEach((btn) => {
+    btn.addEventListener("click", () => onConfirm(Number(btn.dataset.confirm)));
   });
 }
 
@@ -584,10 +631,11 @@ async function onMatch(): Promise<void> {
     const tx = await runMatch(session, a, b);
     await session.publicClient.waitForTransactionReceipt({ hash: tx });
     log(`match attempt recorded — tx ${short(tx)} · nothing decrypts until BOTH makers open it`, "ok");
+    armMatchCooldown();
     pickId = null;
     await refresh();
   } catch (e) {
-    log(`match failed: ${errText(e)}`, "err");
+    log(`match failed: ${matchErrText(e)}`, "err");
   }
 }
 
@@ -632,10 +680,11 @@ async function onBatch(): Promise<void> {
     const tx = await runBatch(session, ids);
     await session.publicClient.waitForTransactionReceipt({ hash: tx });
     log(`batch crossed — each cross-maker pair is now a sealed match; open each one as usual · tx ${short(tx)}`, "ok");
+    armMatchCooldown();
     batchSel.clear();
     await refresh();
   } catch (e) {
-    log(`batch failed: ${errText(e)}`, "err");
+    log(`batch failed: ${matchErrText(e)}`, "err");
   }
 }
 
@@ -727,6 +776,25 @@ async function onSettle(id: number): Promise<void> {
   renderAll();
 }
 
+/**
+ * Settlement attestation (v4): this maker records the off-chain NGN leg
+ * as paid. Requires the match to be open; when both sides confirm, the
+ * contract emits SettlementCompleted — public on-chain mutual attestation.
+ * Attests, never enforces: the contract cannot see bank transfers.
+ */
+async function onConfirm(id: number): Promise<void> {
+  if (!session) return;
+  try {
+    log(`confirming the NGN leg for match #${id} — on-chain attestation (records the off-chain payment, does not enforce it)…`);
+    const tx = await runConfirmSettlement(session, id);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`settlement confirmed — tx ${short(tx)} · when both sides confirm, the match shows NGN PAID ✓`, "ok");
+    await refresh();
+  } catch (e) {
+    log(`settlement confirmation failed: ${errText(e)}`, "err");
+  }
+}
+
 async function onObserverAttempt(): Promise<void> {
   const m = matches[matches.length - 1];
   if (!m) return;
@@ -755,6 +823,7 @@ async function refresh(): Promise<void> {
     for (let i = 0; i < nM; i++) nextMatches.push(await readMatch(session, i));
     // public consent flags: has each maker asked to open this match?
     const nextOpens = new Map<number, [boolean, boolean]>();
+    const nextConf = new Map<number, [boolean, boolean]>();
     for (const m of nextMatches) {
       const qa = nextQuotes.find((q) => q.id === m.quoteA);
       const qb = nextQuotes.find((q) => q.id === m.quoteB);
@@ -764,11 +833,24 @@ async function refresh(): Promise<void> {
         hasRevealed(session, m.id, qb.maker),
       ]);
       nextOpens.set(m.id, [a, b]);
+      // settlement attestation flags only exist once the match is open —
+      // no RPC for sealed matches (confirmSettlement would revert NotOpened)
+      nextConf.set(
+        m.id,
+        a && b
+          ? await Promise.all([
+              hasConfirmedSettlement(session, m.id, qa.maker),
+              hasConfirmedSettlement(session, m.id, qb.maker),
+            ])
+          : [false, false],
+      );
     }
     quotes = nextQuotes;
     matches = nextMatches;
     opens.clear();
     for (const [k, v] of nextOpens) opens.set(k, v);
+    settleConf.clear();
+    for (const [k, v] of nextConf) settleConf.set(k, v);
     renderAll();
   } catch (e) {
     log(`refresh failed: ${errText(e)}`, "err");
@@ -806,6 +888,11 @@ function init(): void {
 
   updateButtons();
   window.setInterval(() => void refresh(), 6000);
+  // live countdown for the per-wallet match cooldown (1s tick — the 6s
+  // refresh alone makes the "wait Ns" text jump too slowly)
+  window.setInterval(() => {
+    if (Date.now() < matchCooldownUntil) updateButtons();
+  }, 1000);
 }
 
 init();
