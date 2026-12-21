@@ -296,6 +296,33 @@ Done so far (all before the Dec 24 window):
   own `ZamaBscConfig` (coprocessor addresses live in each contract's
   storage, so a missing `setCoprocessor` gives address 0 and the first
   FHE op reverts with "call to non-contract address").
+- **DEMO ESCROW UI + SERVICE STORY (2026-12-22):** the demo's settle
+  step became the escrow — `settleFill` (transfer straight to the buyer)
+  is gone; step 4 is now **TAPE & ESCROW**: `lockSettlement` (shield →
+  ACL grant → `confidentialTransfer` to the pool → bond), a chip on every
+  match row read from `escrows(matchId)` on each refresh (never
+  localStorage — the escrow state IS the on-chain state), a 1s countdown
+  over the 60s window, then CONFIRM NGN PAID (v4 attestation gates the v5
+  release), RELEASE FILL (both attested), REFUND TO SELLER (window
+  elapsed, nobody claimed), DISPUTE, and arbiter-only RULE/VOID buttons
+  shown only to the wallet the deployment names. Story pass: hero kicker
+  ("built on Zama Protocol · BNB Smart Chain testnet"), three cards (what
+  breaks / what Zaku hides / what Zaku holds), a deployment status strip
+  (pool, arbiter, window, bond) read anonymously at init so it is honest
+  before any wallet connects, focus-visible outlines, and a
+  one-action-at-a-time guard (`actionPending` + a capture-phase listener
+  + `body.pending` CSS) so a double-click cannot fire a tx twice — it
+  earned its keep when automation double-clicked the seal. Verified
+  live, two wallets on chain 97: seal → match → both open → both reveal
+  `FILLED @ 1,600.00 · 6.00 USDT` → 4-tx lock with the window chip
+  counting down → both attest → release; `escrows(0)` state 3 and
+  `activeEscrow` back to 0 read straight from the chain. The run also
+  proved the failure paths are honest: an expired quote reverts
+  `Expired()`, and an RPC outage mid-lock left shield+grant done but no
+  broadcast transfer — the retry re-ran the sequence and the escrow
+  locked (a redundant mock-mint, testnet-only). Commits `702e5d0`
+  (demo) + `ab20ce2` (docs), CI green on `702e5d0`, Vercel serves the
+  v5 address with zero console errors.
 - **V4 LIVE ON CHAIN 97 (2026-12-20):** settlement-attestation build at
   `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` — supersedes v3 (below);
   v3/v2/v1 stay on-chain. Adds `confirmSettlement` / `settlementComplete`
