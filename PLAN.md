@@ -268,6 +268,34 @@ Done so far (all before the Dec 24 window):
   URL → **https://zaku-bnb.vercel.app** (Vercel project domain, follows
   production; old `zaku-raphael-c4.vercel.app` alias kept live so the
   submitted HackQuest link never breaks).
+- **V5 LIVE ON CHAIN 97 (2026-12-21):** settlement escrow + arbiter at
+  `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5` — supersedes v4 (below);
+  v4/v3/v2/v1 stay on-chain. The crypto side of a match can now be HELD:
+  `lockSettlement` (two-step — the wrapper has no pull API, so the seller
+  first `confidentialTransfer`s the fill to the pool, then posts
+  `LOCK_BOND = 0.0005 tBNB`), then `releaseSettlement` (both v4
+  attestations), `refundSettlement` (window elapsed, blocked by mutual
+  attestation or the payer's claim), `disputeSettlement` (freezes the
+  timeout), `arbitrate` (arbiter, binary) or `voidEscrow` (arbiter, bond
+  slashed to the counterparty). One live lock at a time — the serial slot
+  is what makes non-attributive receipts safe; attribution of the lock is
+  arbiter-verified against the token's public `ConfidentialTransfer`
+  event. Constructor takes `(arbiter, token, settleWindow)`, all
+  env-overridable in the deploy script; this deploy is arbiter = demo
+  wallet, token = Zama cUSDC wrapper, window = **60s** (demo value so the
+  refund path is watchable; production 48–72h). Broadcast:
+  `--legacy --gas-price 3000000000`, 3,186,176 gas, 0.05 gwei effective.
+  Suites green: 61 local + 6 fork = 67 total (new `ZakuEscrow.t.sol`
+  11 tests + `ConfidentialTokenMock`; `SettleFork.t.sol` rewritten to the
+  escrow flow, CI run 32 green). Empirical result worth keeping: the live
+  wrapper accepts the POOL as a transfer sender spending the fill handle
+  as the amount — no balance read needed (a `view` cannot grant ACL).
+  Gotchas recorded: `pool.LOCK_BOND()` written inline inside a `vm.prank`
+  or `vm.expectRevert` block is itself an external call and eats the
+  cheat — hoist it into a local; and a test-side FHE contract needs its
+  own `ZamaBscConfig` (coprocessor addresses live in each contract's
+  storage, so a missing `setCoprocessor` gives address 0 and the first
+  FHE op reverts with "call to non-contract address").
 - **V4 LIVE ON CHAIN 97 (2026-12-20):** settlement-attestation build at
   `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` — supersedes v3 (below);
   v3/v2/v1 stay on-chain. Adds `confirmSettlement` / `settlementComplete`

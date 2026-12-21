@@ -80,10 +80,12 @@ contract ZakuPool is ZamaBscConfig {
     /// @dev Settlement attestation for the off-chain NGN leg: once a match
     ///      is OPEN (both makers revealed), each maker may attest that the
     ///      off-chain payment settled. The contract cannot verify bank
-    ///      transfers — this records MUTUAL confirmation on-chain and
-    ///      nothing more: no escrow, no enforcement (see docs/THREAT-MODEL.md
-    ///      §5.3). Meaningful only for a crossed fill — the pair knows
-    ///      after reveal; confirming a non-crossed match is mutual noise.
+    ///      transfers — this records MUTUAL confirmation on-chain. The
+    ///      attestation never moves funds itself; what it gates is the
+    ///      escrow below (release needs BOTH, a refund is blocked by the
+    ///      counterparty's claim — docs/THREAT-MODEL.md §5.3 / §6).
+    ///      Meaningful only for a crossed fill — the pair knows after
+    ///      reveal; confirming a non-crossed match is mutual noise.
     mapping(uint256 => mapping(address => bool)) public settlementConfirmed;
 
     // --- match-attempt rate limit (tape-spam control — THREAT-MODEL §5.2e) --

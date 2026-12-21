@@ -439,7 +439,9 @@ contract ZakuPoolTest is TestFhevm {
     //
     //      Both makers of an OPEN match may attest that the off-chain
     //      payment settled; mutual attestation fires SettlementCompleted.
-    //      Attests, never enforces — no escrow (THREAT-MODEL §5.3).
+    //      Attests, never enforces on its own — v5 uses it to GATE the
+    //      escrow (release needs both, refund blocked by a claim),
+    //      tested in ZakuEscrow.t.sol (THREAT-MODEL §5.3 / §6).
 
     function test_settlementAttestation_bothPartiesComplete() public {
         uint256 buyId = _submit(alice, true, 100, 10, 1 hours);

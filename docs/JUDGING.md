@@ -48,23 +48,35 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 **[DONE]**
 - Two sealed quotes → match on ciphertext → both makers reveal → fill
   decrypts to the pair only: `test_fullFlowOnLiveBscTestnetStack` (real
-  BSC testnet FHEVM stack via fork). 55 tests total: 50 local green
-  against v4 (settlement-attestation, rate-limit and fuzz suites
-  included), the 5 fork suites green locally and on every CI push
-  (public annotations name any failing test; run 27 green, forge
+  BSC testnet FHEVM stack via fork). 67 tests total: 61 local green
+  against v5 (escrow, settlement-attestation, rate-limit and fuzz suites
+  included), the 6 fork suites green locally and on every CI push
+  (public annotations name any failing test; run 32 green, forge
   1.11.0).
 - **Batch crossing (v3):** `batchCross` puts up to 6 sealed quotes
   through every cross-maker pair in one tx — 15 tests in `ZakuBatch.t.sol`
   (running remaining no-over-fill, `MAX_BATCH` vs the HCU cap,
   all-or-nothing validation, per-match consent), demo step 3 gained a
   multi-select + **CROSS BATCH** button.
-- Settlement E2E on the live stack: `test_settlementOnLiveStack` — seller
-  ACL re-grant → `confidentialTransfer` → balances decrypt to buyer=6,
-  seller=94; `test_thirdPartyCannotSpendFill` denies a non-holder.
-- Deploy **live on chain 97**: `ZakuPool` = `0xf8195d93567718F182A46BB207ae045Bc4c93B1d`
-  (v4 settlement attestation + 15s match rate limit; supersedes v3 `0x0bFf…`,
+- **Settlement escrow (v5) on the live stack:** `test_escrowLockAndReleaseOnLiveStack`
+  — seller ACL re-grant → `confidentialTransfer` to the POOL →
+  `lockSettlement` with the bond → both makers `confirmSettlement` → a
+  stranger calls `releaseSettlement` → balances decrypt to buyer=6,
+  seller=94, pool holding neither ciphertext nor bond;
+  `test_arbiterRulesDisputeOnLiveStack` proves the timeout refund is
+  blocked by the payer's claim, a dispute freezes it, and the arbiter's
+  ruling moves the fill. `test_thirdPartyCannotSpendFill` denies a
+  non-holder.
+- Deploy **live on chain 97**: `ZakuPool` = `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5`
+  (v5 settlement escrow + arbiter; supersedes v4 `0xf819…`, v3 `0x0bFf…`,
   v2 `0xBa01…` and v1 `0xd8C66…`, which stay on-chain). (`forge script
   script/Deploy.s.sol --broadcast --legacy --gas-price 3000000000`).
+- **Video vs live demo (stated, not papered over):** the recorded pitch
+  shows the v4 direct-settle flow (shield → grant → transfer), because
+  the video is FINAL and is never re-rendered; the live demo runs the v5
+  escrow (lock → attest → release / refund / arbitrate) against a later
+  build of the same contract. Same codebase, later version — no claim in
+  the video depends on the escrow.
 - Web demo: connect → seal → match → open (both makers) → reveal →
   observer view, `npm run build` green, loads with zero console errors.
 - **Full browser E2E through the real UI, two wallets, live chain (2026-12-18):**
@@ -96,12 +108,12 @@ step in plain language.
 gap table (the six deductions we raised against this build ourselves —
 nothing hidden, each with status and path).
 
-- Clean, commented, tested code: 55 tests including live-stack E2E, a
+- Clean, commented, tested code: 67 tests including live-stack E2E, a
   confidential-settlement E2E, the signed-mandate suite, the batch
-  suite, the v4 settlement-attestation + rate-limit suites, and 3 fuzz
-  properties x 64 runs (fill = min, batch remaining conservation,
-  saturating consumption — no underflow at the clamp boundary); deploy
-  script; pinned toolchain (`foundry.toml`).
+  suite, the v5 escrow + arbiter suite, the v4 settlement-attestation +
+  rate-limit suites, and 3 fuzz properties x 64 runs (fill = min, batch
+  remaining conservation, saturating consumption — no underflow at the
+  clamp boundary); deploy script; pinned toolchain (`foundry.toml`).
 - **Path to production:** `ZamaBscConfig` already covers chainId 56 —
   BSC *mainnet* FHEVM stack exists (`bnb_smart_chain`), so the same code
   deploys there with a config/chain switch and no contract changes.
@@ -117,7 +129,8 @@ Real deploy receipts (BSC testnet, chain 97):
 
 | Version | Deploy gas | What shipped |
 |---|---|---|
-| v4 (current) | 2,370,274 | settlement attestation + 15s match rate limit |
+| v5 (current) | 3,186,176 | settlement escrow + arbiter |
+| v4 | 2,370,274 | settlement attestation + 15s match rate limit |
 | v3 | 2,135,181 | batch crossing |
 | v2 | 1,777,341 | consent-to-open |
 | v1 | ~1,640,000 | signed-mandate build |
@@ -133,7 +146,15 @@ paths, medians are the successful path):
 | `batchCross` (up to 6 quotes) | 716,525 | 7,242,471 (MAX_BATCH worst case) |
 | `reveal` (consent to open) | 61,073 | 568,691 (second consent grants + consumes) |
 | `confirmSettlement` (v4 attestation) | 41,712 | 67,393 |
+| `lockSettlement` (v5: hold fill + bond) | 130,097 | 130,109 |
+| `releaseSettlement` (v5: fill to counterparty) | 365,179 | 435,606 |
+| `arbitrate` (v5: arbiter ruling) | 266,305 | 432,296 |
 | `cancelQuote` | 28,052 | 30,188 |
+
+The escrow's expensive paths (`release`/`refund`/`arbitrate`) all pay
+for the same work — one ciphertext transfer through the wrapper plus the
+bond transfer — so they land in the same 270k–440k band; `lockSettlement`
+is cheaper because it only records state and takes the bond.
 
 **HCU:** the local stack caps 20M HCU per transaction; the
 MAX_BATCH worst-case test (10.03M gas, 15 pairs) is sized against
@@ -143,7 +164,7 @@ that cap — a full batch stays inside one transaction's FHE budget.
 
 | Gap (self-identified) | Status | Why it is honest | Path |
 |---|---|---|---|
-| NGN leg is off-chain — no settlement record on-chain | **[SHIPPED v4]** `confirmSettlement`: both makers of an OPEN match attest the off-chain payment settled; `SettlementCompleted` fires on mutual confirmation. 4 tests + demo **CONFIRM NGN PAID** action | The contract cannot see bank transfers — this attests, it never enforces (no escrow) | Gate confidential-token release on both attesting (escrow design) — roadmap 1 |
+| NGN leg is off-chain — no settlement record on-chain | **[SHIPPED v5]** both legs now have a home: `confirmSettlement` records the off-chain payment (mutual, `SettlementCompleted`), and `lockSettlement` holds the confidential fill so it can only move on `releaseSettlement` (both attestations), a timeout `refundSettlement`, or a binary arbiter ruling. 15 tests + demo | The contract still cannot see bank transfers — the escrow enforces the CRYPTO side only; lock attribution is arbiter-verified against the token's public `ConfidentialTransfer` event because the wrapper has no pull API, and the arbiter is a trusted role (THREAT-MODEL §6) | Longer settle window + dispute-side bonds, and per-match attributable receipts if a wrapper with pull/permit ships — roadmap |
 | Test settlement asset is `cUSDCMock`, not real money | **by rule** — testnet-only hackathon, no real funds permitted | Real USDC behind the same wrapper is one address swap | Mainnet deploy uses real USDC — roadmap 4 |
 | No audit, no mainnet deployment | **by rule** — testnet-only submission | `ZamaBscConfig` already resolves chainId 56; code deploys unchanged | Audit + mainnet numbers before real value — roadmap 4 |
 | Desk validation not done | **[NEXT]** — no interview is claimed anywhere (README "Validation status" says ⏳ honestly) | We refuse to fabricate market validation | Run the live demo with real Nigerian desks, record what they say — roadmap 3 |
@@ -154,7 +175,7 @@ that cap — a full batch stays inside one transaction's FHE budget.
 
 | Item | Status |
 |---|---|
-| BSC testnet deployment | [DONE] `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` on chain 97 (v4 settlement attestation + rate limit) |
+| BSC testnet deployment | [DONE] `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5` on chain 97 (v5 settlement escrow + arbiter) |
 | Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v4 address, full 2-wallet E2E incl. settlement |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
