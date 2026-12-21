@@ -1,9 +1,13 @@
 // ZakuPool contract bindings: ABI, address, and the operations the demo
 // performs (seal, match, open, read, reveal) plus the observer's failed
 // public-decryption attempt. v2 consent-to-open: a match decrypts nothing
-// until BOTH makers call reveal().
+// until BOTH makers call reveal(). v5 settlement escrow: the fill is held
+// by the pool and only moves on release / refund / arbiter ruling.
 
-import type { Session } from "./chain";
+import { createPublicClient, http, type PublicClient } from "viem";
+import { bscTestnet as viemBscTestnet } from "viem/chains";
+
+import { RPC_URL, type Session } from "./chain";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -109,6 +113,96 @@ export const ZAKU_ABI = [
     stateMutability: "view",
     inputs: [{ name: "matchId", type: "uint256" }],
     outputs: [{ name: "", type: "bool" }],
+  },
+  // --- v5 settlement escrow -------------------------------------------------
+  // The crypto side of a match is HELD by the pool: lock (fill + bond),
+  // then it moves again only on release (both attestations), a timeout
+  // refund, a dispute + arbiter ruling, or a void (fake lock, bond
+  // slashed). One live lock at a time (serial slot `activeEscrow`).
+  {
+    type: "function",
+    name: "lockSettlement",
+    stateMutability: "payable",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "releaseSettlement",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "refundSettlement",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "disputeSettlement",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "arbitrate",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "matchId", type: "uint256" },
+      { name: "releaseToCounterparty", type: "bool" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "voidEscrow",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "escrows",
+    stateMutability: "view",
+    inputs: [{ name: "matchId", type: "uint256" }],
+    outputs: [
+      { name: "locker", type: "address" },
+      { name: "lockedAt", type: "uint64" },
+      { name: "bond", type: "uint256" },
+      { name: "state", type: "uint8" },
+    ],
+  },
+  {
+    type: "function",
+    name: "activeEscrow",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "ARBITER",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+  {
+    type: "function",
+    name: "SETTLE_WINDOW",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint64" }],
+  },
+  {
+    type: "function",
+    name: "LOCK_BOND",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
   },
   {
     type: "function",
@@ -265,6 +359,46 @@ export interface MatchRow {
   matched: `0x${string}`;
   fillPrice: `0x${string}`;
   fillSize: `0x${string}`;
+}
+
+/**
+ * v5 escrow row (`escrows(matchId)` getter). `state` is the EscrowState
+ * enum as a number: 0 None · 1 Locked · 2 Disputed · 3 Released ·
+ * 4 Refunded · 5 Voided. Terminal states (3-5) never reopen.
+ */
+export interface EscrowRow {
+  matchId: number;
+  locker: `0x${string}`;
+  lockedAt: bigint;
+  bond: bigint;
+  state: number;
+}
+
+export const EscrowState = {
+  None: 0,
+  Locked: 1,
+  Disputed: 2,
+  Released: 3,
+  Refunded: 4,
+  Voided: 5,
+} as const;
+
+/** Human labels for the tape chips — the enum names, plain-English. */
+export const ESCROW_LABEL: Record<number, string> = {
+  0: "no escrow",
+  1: "locked in escrow",
+  2: "disputed",
+  3: "released",
+  4: "refunded",
+  5: "voided",
+};
+
+/** Deployment parameters the demo surfaces (arbiter, window, bond). */
+export interface PoolConfig {
+  arbiter: `0x${string}`;
+  settleWindow: bigint;
+  lockBond: bigint;
+  activeEscrow: number;
 }
 
 // --- operations -------------------------------------------------------------
@@ -571,11 +705,10 @@ export async function revealFill(session: Session, m: MatchRow): Promise<FillRev
 }
 
 /**
- * Settlement (seller-side, three on-chain steps + one FHE grant):
+ * Settlement shield (seller-side, v5 lock step 0 — three txs):
  *   1. mint + approve + wrap  → seller holds an encrypted balance ≥ fillSize
- *   2. ACL.allow(fillHandle, token) → the wrapper may compute on the fill
- *   3. confidentialTransfer(buyer, fillHandle) → ciphertext amount moves
- * No plaintext amount appears in any transaction.
+ * Then `grantFillToToken` (ACL) and `moveFill(pool, …)` complete the
+ * two-step lock with `lockEscrow`. No plaintext amount appears anywhere.
  */
 export async function shieldForSettlement(session: Session, amount: bigint): Promise<void> {
   const approveTx = await session.walletClient.writeContract({
@@ -623,22 +756,154 @@ export async function grantFillToToken(session: Session, fillHandle: `0x${string
   return tx;
 }
 
-/** Seller moves the ciphertext fill to the buyer — amount never in calldata. */
-export async function settleFill(
+/**
+ * Settlement step 1 of the v5 lock: the seller moves the ciphertext fill
+ * into the pool's custody — `to` is ZAKU_ADDRESS for an escrow lock.
+ * Amount never appears in calldata (it is a handle).
+ *
+ * The token has no pull API, so this cannot be one tx with the bond:
+ * transfer first, then `lockEscrow`.
+ */
+export async function moveFill(
   session: Session,
-  buyer: `0x${string}`,
+  to: `0x${string}`,
   fillHandle: `0x${string}`,
 ): Promise<`0x${string}`> {
   const tx = await session.walletClient.writeContract({
     address: CUSDC_ADDRESS,
     abi: CUSDC_ABI,
     functionName: "confidentialTransfer",
-    args: [buyer, fillHandle],
+    args: [to, fillHandle],
     account: session.account,
     chain: session.walletClient.chain,
   });
   await session.publicClient.waitForTransactionReceipt({ hash: tx });
   return tx;
+}
+
+// --- v5 escrow operations ---------------------------------------------------
+
+/** Read the escrow row for a match (state 0 = never locked). */
+export async function readEscrow(session: Session, matchId: number): Promise<EscrowRow> {
+  const r = (await session.publicClient.readContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "escrows",
+    args: [BigInt(matchId)],
+  })) as readonly [`0x${string}`, bigint, bigint, number];
+
+  return { matchId, locker: r[0], lockedAt: r[1], bond: r[2], state: Number(r[3]) };
+}
+
+/** Read the deployment parameters (arbiter, window, bond, slot). */
+export async function readPoolConfig(src: { publicClient: PublicClient }): Promise<PoolConfig> {
+  const [arbiter, settleWindow, lockBond, activeEscrow] = await Promise.all([
+    src.publicClient.readContract({ address: ZAKU_ADDRESS, abi: ZAKU_ABI, functionName: "ARBITER" }),
+    src.publicClient.readContract({ address: ZAKU_ADDRESS, abi: ZAKU_ABI, functionName: "SETTLE_WINDOW" }),
+    src.publicClient.readContract({ address: ZAKU_ADDRESS, abi: ZAKU_ABI, functionName: "LOCK_BOND" }),
+    src.publicClient.readContract({ address: ZAKU_ADDRESS, abi: ZAKU_ABI, functionName: "activeEscrow" }),
+  ]);
+  return {
+    arbiter: arbiter as `0x${string}`,
+    settleWindow: settleWindow as bigint,
+    lockBond: lockBond as bigint,
+    activeEscrow: Number(activeEscrow as bigint),
+  };
+}
+
+let anonClient: PublicClient | null = null;
+
+/**
+ * The same read without a wallet, so the status strip is honest on first
+ * paint: a visitor who has not connected still sees the deployment's
+ * arbiter, window and bond rather than placeholders.
+ */
+export async function readPoolConfigAnon(): Promise<PoolConfig> {
+  anonClient ??= createPublicClient({ chain: viemBscTestnet, transport: http(RPC_URL) });
+  return readPoolConfig({ publicClient: anonClient });
+}
+
+/**
+ * Post the lock bond and record this match as the one live escrow.
+ * The CRYPTO side must already be with the pool (moveFill above) — the
+ * token has no pull API, so the two calls cannot be atomic; attribution
+ * of the receipt is the arbiter's check against the token's public
+ * ConfidentialTransfer event (docs/THREAT-MODEL.md 6.2).
+ */
+export async function lockEscrow(session: Session, matchId: number, bond: bigint): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "lockSettlement",
+    args: [BigInt(matchId)],
+    value: bond,
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Permissionless once BOTH makers attested: fill → counterparty, bond → locker. */
+export async function releaseEscrow(session: Session, matchId: number): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "releaseSettlement",
+    args: [BigInt(matchId)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Permissionless after the window elapses with nobody claiming payment. */
+export async function refundEscrow(session: Session, matchId: number): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "refundSettlement",
+    args: [BigInt(matchId)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Either maker freezes the timeout — only an arbiter ruling ends it. */
+export async function disputeEscrow(session: Session, matchId: number): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "disputeSettlement",
+    args: [BigInt(matchId)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Arbiter ruling, binary: whole fill one way. `release` = to counterparty. */
+export async function arbitrateEscrow(
+  session: Session,
+  matchId: number,
+  release: boolean,
+): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "arbitrate",
+    args: [BigInt(matchId), release],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
+}
+
+/** Arbiter: the lock never held tokens — bond slashed to counterparty, no fill moves. */
+export async function voidEscrowTx(session: Session, matchId: number): Promise<`0x${string}`> {
+  return session.walletClient.writeContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "voidEscrow",
+    args: [BigInt(matchId)],
+    account: session.account,
+    chain: session.walletClient.chain,
+  });
 }
 
 /**

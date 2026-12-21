@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -31,14 +31,46 @@
       </header>
 
       <section class="hero">
+        <p class="hero-kicker">Zaku — built on Zama Protocol · BNB Smart Chain testnet</p>
         <h1>Your book<br /><span class="hero-accent">stays yours.</span></h1>
         <p class="hero-sub">
-          The dark pool for naira/USDT traders. Price, side and size are encrypted
-          before they ever touch the chain — matching runs on ciphertext, and the
-          fill is revealed only when both counterparties open the match.
-          Built on Zama Protocol.
+          A dark pool for naira/USDT P2P traders. Your price, side and size are
+          encrypted before they touch the chain, matching runs on ciphertext, and
+          the fill is held in escrow until both sides confirm the naira leg.
         </p>
+
+        <div class="story">
+          <div class="story-card">
+            <h3>What breaks today</h3>
+            <p>
+              Post your size and the whole book sees it. Send the USDT and the
+              bank transfer can still fail to arrive.
+            </p>
+          </div>
+          <div class="story-card">
+            <h3>What Zaku hides</h3>
+            <p>
+              Side, price and size stay ciphertext from seal to match. Only the
+              two counterparties ever decrypt a fill.
+            </p>
+          </div>
+          <div class="story-card">
+            <h3>What Zaku holds</h3>
+            <p>
+              The crypto side sits in an on-chain escrow. It moves on mutual
+              confirmation, a timeout refund, or an arbiter ruling.
+            </p>
+          </div>
+        </div>
       </section>
+
+      <div class="statusbar" aria-label="deployment status">
+        <span class="status-item"><b>network</b> BSC testnet · 97</span>
+        <span class="status-item"><b>pool</b> <span id="statusPool">—</span></span>
+        <span class="status-item"><b>arbiter</b> <span id="statusArbiter">—</span></span>
+        <span class="status-item"><b>settle window</b> <span id="statusWindow">—</span></span>
+        <span class="status-item"><b>lock bond</b> <span id="statusBond">—</span></span>
+      </div>
 
       <div id="deployBanner" class="deploy-banner" hidden>
         <strong>DEPLOYMENT PENDING</strong>
@@ -51,7 +83,7 @@
         <!-- 1. COMPOSER -->
         <section class="panel" id="composerPanel">
           <h2><span class="step">1</span> SEAL A QUOTE</h2>
-          <p class="hint">encrypted in your browser · the chain never sees these numbers</p>
+          <p class="hint">your wallet encrypts these in the browser — the chain only ever receives ciphertext handles</p>
 
           <div class="side-toggle" role="radiogroup" aria-label="side">
             <button id="sideBuy" class="side-btn side-buy active" role="radio" aria-checked="true">
@@ -88,7 +120,7 @@
         <!-- 2. MATCH -->
         <section class="panel" id="matchPanel">
           <h2><span class="step">2</span> RUN MATCH</h2>
-          <p class="hint">permissionless — anyone can poke it; the verdict stays sealed until both makers open</p>
+          <p class="hint">anyone can run it — the verdict stays sealed until both makers open the match</p>
           <div class="match-row">
             <label class="field">
               <span>QUOTE A</span>
@@ -107,7 +139,7 @@
         <!-- 3. SEALED QUOTES -->
         <section class="panel panel-wide" id="quotesPanel">
           <h2><span class="step">3</span> SEALED QUOTES</h2>
-          <p class="hint">handles, not numbers — pick two to match, or tick up to 6 for one batch tx</p>
+          <p class="hint">handles, not numbers — pick two quotes to match, or tick up to 6 for one batch transaction</p>
           <div class="table-wrap">
             <table id="quoteTable">
               <thead>
@@ -133,10 +165,13 @@
           </div>
         </section>
 
-        <!-- 4. TAPE -->
+        <!-- 4. TAPE + ESCROW -->
         <section class="panel panel-wide" id="tapePanel">
-          <h2><span class="step">4</span> TAPE</h2>
-          <p class="hint">both makers open the match → the fill decrypts for the pair only — nobody else, ever</p>
+          <h2><span class="step">4</span> TAPE &amp; ESCROW</h2>
+          <p class="hint">
+            both makers open the match → the fill decrypts for the pair only →
+            the seller locks it in escrow → release, refund or an arbiter ruling
+          </p>
           <div id="tapeList" class="tape">
             <div class="tape-empty">no matches yet — pick two quotes in step 3</div>
           </div>
@@ -163,7 +198,7 @@
         <!-- OBSERVER -->
         <section class="panel panel-observer" id="observerPanel">
           <h2><span class="step step-warn">!</span> OBSERVER VIEW — what everyone else sees</h2>
-          <p class="hint">same chain, same data, zero prices. try to break it:</p>
+          <p class="hint">same chain, same data, zero prices — try to break it:</p>
           <div class="observer-grid">
             <div class="observer-data" id="observerData">
               <div class="observer-empty">connect + seal a quote to see the public surface</div>
@@ -183,8 +218,9 @@
 
       <footer class="colophon">
         ZAKU — built on Zama Protocol · BNB Smart Chain testnet (no real funds) ·
-        quotes, matching and fills use FHE ·
-        <a href="https://docs.zama.org" target="_blank" rel="noreferrer">docs.zama.org</a>
+        quotes, matching and fills use FHE · the arbiter is a trusted role, stated in
+        <a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">the threat model</a>
+        · <a href="https://docs.zama.org" target="_blank" rel="noreferrer">docs.zama.org</a>
       </footer>
     </div>
     <script type="module" src="/src/main.ts"></script>

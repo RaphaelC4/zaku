@@ -1,8 +1,10 @@
 // ZAKU demo — one flow: connect → seal (encrypted in browser) → match on
 // ciphertext → BOTH makers open the match (consent-to-open) → tape reveals
-// the fill to the pair only → observer view proves the public surface has
-// zero prices. Step 5 is optional: the agent relay — the maker signs an
-// EIP-712 mandate over sealed handles, a second wallet relays it on-chain.
+// the fill to the pair only → the seller locks the fill in the escrow, the
+// pair attests the NGN leg, and the fill moves only on release, refund or
+// an arbiter ruling. Observer view proves the public surface has zero
+// prices. Step 5 is optional: the agent relay — the maker signs an EIP-712
+// mandate over sealed handles, a second wallet relays it on-chain.
 
 import "./style.css";
 import { connect, type Session } from "./chain";
@@ -29,12 +31,23 @@ import {
   attemptObserverDecrypt,
   shieldForSettlement,
   grantFillToToken,
-  settleFill,
+  moveFill,
+  readEscrow,
+  readPoolConfig,
+  readPoolConfigAnon,
+  lockEscrow,
+  releaseEscrow,
+  refundEscrow,
+  disputeEscrow,
+  arbitrateEscrow,
+  voidEscrowTx,
   setObserverSdk,
   type QuoteRow,
   type MatchRow,
   type FillReveal,
   type MandateBundle,
+  type EscrowRow,
+  type PoolConfig,
 } from "./zaku";
 
 const BUILD_ACCOUNT = "0x444aD85b5388fb5DF7fa0518d83b579fc7f162d9";
@@ -80,6 +93,55 @@ const observerBtn = $<HTMLButtonElement>("#observerBtn");
 const observerResult = $("#observerResult");
 const logEl = $("#log");
 
+const statusPool = $("#statusPool");
+const statusArbiter = $("#statusArbiter");
+const statusWindow = $("#statusWindow");
+const statusBond = $("#statusBond");
+
+// --- one action at a time ---------------------------------------------------
+//
+// A multi-tx escrow lock is four transactions; a second click while the
+// first is in flight would revert (EscrowExists, MatchRateLimited) and
+// bury the real result under an error. The flag dims every button (CSS
+// `body.pending`) and this capture-phase listener swallows the click.
+
+let actionPending = false;
+
+function beginAction(): boolean {
+  if (actionPending) {
+    log("one step at a time — the current transaction is still in flight", "err");
+    return false;
+  }
+  actionPending = true;
+  document.body.classList.add("pending");
+  return true;
+}
+
+function endAction(): void {
+  actionPending = false;
+  document.body.classList.remove("pending");
+}
+
+/** Wrap a click handler so only one on-chain action runs at a time. */
+function guard(fn: () => void | Promise<void>): void {
+  if (!beginAction()) return;
+  void Promise.resolve(fn()).finally(endAction);
+}
+
+document.addEventListener(
+  "click",
+  (ev) => {
+    if (!actionPending) return;
+    const t = ev.target as HTMLElement | null;
+    if (t?.closest("button")) {
+      ev.stopPropagation();
+      ev.preventDefault();
+      log("one step at a time — the current transaction is still in flight", "err");
+    }
+  },
+  true,
+);
+
 // --- state ------------------------------------------------------------------
 
 let session: Session | null = null;
@@ -91,6 +153,11 @@ const reveals = new Map<number, FillReveal>();
 const opens = new Map<number, [boolean, boolean]>();
 // settlement attestation per match: [maker-of-quoteA confirmed, maker-of-quoteB confirmed]
 const settleConf = new Map<number, [boolean, boolean]>();
+// v5 escrow row per match — read from chain every refresh, never stored
+// locally: the escrow state IS the on-chain state (state 0 = never locked)
+const escrows = new Map<number, EscrowRow>();
+// deployment params (arbiter, window, bond) read once on connect
+let poolConfig: PoolConfig | null = null;
 // per-wallet match cooldown — mirrors ZakuPool.MATCH_COOLDOWN (15s between
 // match attempts from one address). Disables the match buttons with a live
 // countdown instead of letting the judge hit MatchRateLimited.
@@ -174,6 +241,32 @@ function isParty(q: QuoteRow | undefined): boolean {
   return !!q && session !== null && q.maker.toLowerCase() === session.account.toLowerCase();
 }
 
+/** The escrow row for a match — absent reads as "never locked" (state 0). */
+function escrowOf(id: number): EscrowRow {
+  return escrows.get(id) ?? { matchId: id, locker: ZERO_ADDRESS, lockedAt: 0n, bond: 0n, state: 0 };
+}
+
+/** Is the connected wallet the deployment's arbiter? */
+function isArbiter(): boolean {
+  return !!session && !!poolConfig && session.account.toLowerCase() === poolConfig.arbiter.toLowerCase();
+}
+
+/**
+ * Seconds left on the settlement window for a locked escrow (0 = elapsed).
+ * Refund becomes callable at 0 — the contract checks lockedAt + SETTLE_WINDOW.
+ */
+function windowLeft(e: EscrowRow): number {
+  if (e.state !== 1 || !poolConfig) return 0;
+  const endsAt = Number(e.lockedAt) + Number(poolConfig.settleWindow);
+  return Math.max(0, Math.ceil(endsAt - Date.now() / 1000));
+}
+
+function fmtWindow(secs: number): string {
+  if (secs <= 0) return "window elapsed";
+  if (secs < 60) return `window ${secs}s`;
+  return `window ${Math.floor(secs / 60)}m ${secs % 60}s`;
+}
+
 // Which side each quote was sealed with — recorded locally at seal time.
 // (The side itself is ciphertext on-chain; the demo knows it because the
 // demo sealed it. Two sealed quotes, two browsers/wallets: each browser
@@ -196,14 +289,6 @@ function rememberSide(id: number, s: "BUY" | "SELL"): void {
 
 function sideOf(id: number): "BUY" | "SELL" | undefined {
   return loadSides()[String(id)] as "BUY" | "SELL" | undefined;
-}
-
-function isSettled(id: number): boolean {
-  return localStorage.getItem(`zaku.settled.${id}`) === "1";
-}
-
-function markSettled(id: number): void {
-  localStorage.setItem(`zaku.settled.${id}`, "1");
 }
 
 // --- ui state ---------------------------------------------------------------
@@ -334,13 +419,13 @@ function renderQuotes(): void {
     .join("");
 
   quoteList.querySelectorAll<HTMLButtonElement>("[data-cancel]").forEach((btn) => {
-    btn.addEventListener("click", () => onCancel(Number(btn.dataset.cancel)));
+    btn.addEventListener("click", () => guard(() => onCancel(Number(btn.dataset.cancel))));
   });
   quoteList.querySelectorAll<HTMLButtonElement>("[data-pick]").forEach((btn) => {
-    btn.addEventListener("click", () => onPick(Number(btn.dataset.pick)));
+    btn.addEventListener("click", () => guard(() => onPick(Number(btn.dataset.pick))));
   });
   quoteList.querySelectorAll<HTMLButtonElement>("[data-batch]").forEach((btn) => {
-    btn.addEventListener("click", () => onBatchPick(Number(btn.dataset.batch)));
+    btn.addEventListener("click", () => guard(() => onBatchPick(Number(btn.dataset.batch))));
   });
 }
 
@@ -383,31 +468,51 @@ function renderTape(): void {
         main = `<span class="tape-main">${pair} — <span class="tape-void">verdict sealed</span></span>`;
       }
 
-      const sub = `<span class="tape-sub">Q#${m.quoteA} ${qa ? short(qa.maker) : "?"} · Q#${m.quoteB} ${qb ? short(qb.maker) : "?"}${party ? " · you are a party" : ""}</span>`;
+      const sub = `<span class="tape-sub">Q#${m.quoteA} ${qa ? short(qa.maker) : "?"} · Q#${m.quoteB} ${qb ? short(qb.maker) : "?"}${party ? " · you are a party" : ""}${escrowChip(m.id)}</span>`;
 
       const actions: string[] = [];
       if (rev) {
         const myQuote = isParty(qa) ? qa : isParty(qb) ? qb : undefined;
         const seller = !!myQuote && sideOf(myQuote.id) === "SELL";
-        if (seller && isSettled(m.id)) {
-          actions.push(`<span class="tape-void">SETTLED · ciphertext moved</span>`);
-        } else if (seller) {
-          actions.push(`<button class="btn btn-ghost" data-settle="${m.id}">SETTLE (seller)</button>`);
-        }
+        const e = escrowOf(m.id);
+        const conf = settleConf.get(m.id) ?? [false, false];
+        const mineIdx: number = isParty(qa) ? 0 : isParty(qb) ? 1 : -1;
+        const bothAttested = conf[0] && conf[1];
+        // the counterparty is the NGN payer — their attestation blocks a refund
+        const payerClaimed = mineIdx >= 0 ? conf[1 - mineIdx] : false;
+        const left = windowLeft(e);
 
-        // settlement attestation (v4): each maker records the off-chain NGN
-        // leg as paid — mutual confirmation shows on-chain. Attests, never
-        // enforces: the contract cannot see bank transfers.
-        if (rev.matched) {
-          const conf = settleConf.get(m.id) ?? [false, false];
-          const mineIdx: number = isParty(qa) ? 0 : isParty(qb) ? 1 : -1;
-          const mine = mineIdx >= 0 && conf[mineIdx];
-          if (conf[0] && conf[1]) {
-            actions.push(`<span class="tape-void">NGN PAID ✓ · both sides confirmed</span>`);
-          } else if (mine) {
-            actions.push(`<span class="tape-void">you confirmed — waiting for counterparty</span>`);
+        if (!rev.matched) {
+          // no fill crossed — nothing to hold in escrow
+        } else if (e.state === 0) {
+          if (seller) {
+            actions.push(`<button class="btn btn-ghost" data-lock="${m.id}">LOCK IN ESCROW</button>`);
+          } else if (party) {
+            actions.push(`<span class="tape-void">waiting for the seller to lock the fill</span>`);
+          }
+        } else if (e.state === 1) {
+          // v4 attestation gates the v5 escrow: both → release, payer claim → no refund
+          if (bothAttested) {
+            actions.push(`<button class="btn btn-ghost" data-release="${m.id}">RELEASE FILL</button>`);
+          } else if (mineIdx >= 0 && conf[mineIdx]) {
+            actions.push(`<span class="tape-void">you attested — waiting for the other side</span>`);
           } else if (mineIdx >= 0) {
             actions.push(`<button class="btn btn-ghost" data-confirm="${m.id}">CONFIRM NGN PAID</button>`);
+          }
+          if (poolConfig && left <= 0 && !bothAttested && !payerClaimed) {
+            actions.push(`<button class="btn btn-ghost" data-refund="${m.id}">REFUND TO SELLER</button>`);
+          }
+          if (party && !bothAttested) {
+            actions.push(`<button class="btn btn-ghost btn-danger" data-dispute="${m.id}">DISPUTE</button>`);
+          }
+        }
+
+        // arbiter panel — only when the connected wallet IS the arbiter
+        if ((e.state === 1 || e.state === 2) && isArbiter()) {
+          actions.push(`<button class="btn btn-ghost" data-rule-rel="${m.id}">RULE: RELEASE</button>`);
+          actions.push(`<button class="btn btn-ghost" data-rule-ref="${m.id}">RULE: REFUND</button>`);
+          if (e.state === 2) {
+            actions.push(`<button class="btn btn-ghost btn-danger" data-void="${m.id}">VOID (no receipt)</button>`);
           }
         }
       } else if (bothOpen) {
@@ -423,17 +528,54 @@ function renderTape(): void {
     .join("");
 
   tapeList.querySelectorAll<HTMLButtonElement>("[data-open]").forEach((btn) => {
-    btn.addEventListener("click", () => onOpen(Number(btn.dataset.open)));
+    btn.addEventListener("click", () => guard(() => onOpen(Number(btn.dataset.open))));
   });
   tapeList.querySelectorAll<HTMLButtonElement>("[data-reveal]").forEach((btn) => {
-    btn.addEventListener("click", () => onReveal(Number(btn.dataset.reveal)));
+    btn.addEventListener("click", () => guard(() => onReveal(Number(btn.dataset.reveal))));
   });
-  tapeList.querySelectorAll<HTMLButtonElement>("[data-settle]").forEach((btn) => {
-    btn.addEventListener("click", () => onSettle(Number(btn.dataset.settle)));
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-lock]").forEach((btn) => {
+    btn.addEventListener("click", () => guard(() => onLock(Number(btn.dataset.lock))));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-release]").forEach((btn) => {
+    btn.addEventListener("click", () => guard(() => onRelease(Number(btn.dataset.release))));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-refund]").forEach((btn) => {
+    btn.addEventListener("click", () => guard(() => onRefund(Number(btn.dataset.refund))));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-dispute]").forEach((btn) => {
+    btn.addEventListener("click", () => guard(() => onDispute(Number(btn.dataset.dispute))));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-rule-rel]").forEach((btn) => {
+    btn.addEventListener("click", () => guard(() => onArbitrate(Number(btn.dataset.ruleRel), true)));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-rule-ref]").forEach((btn) => {
+    btn.addEventListener("click", () => guard(() => onArbitrate(Number(btn.dataset.ruleRef), false)));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-void]").forEach((btn) => {
+    btn.addEventListener("click", () => guard(() => onVoid(Number(btn.dataset.void))));
   });
   tapeList.querySelectorAll<HTMLButtonElement>("[data-confirm]").forEach((btn) => {
-    btn.addEventListener("click", () => onConfirm(Number(btn.dataset.confirm)));
+    btn.addEventListener("click", () => guard(() => onConfirm(Number(btn.dataset.confirm))));
   });
+}
+
+/**
+ * The escrow's custody, straight from chain — a chip on the tape row.
+ * Empty string when the match never locked (the LOCK button says it).
+ */
+function escrowChip(matchId: number): string {
+  const e = escrowOf(matchId);
+  if (e.state === 0) return "";
+  if (e.state === 1) {
+    const left = windowLeft(e);
+    return left > 0
+      ? ` · <span class="tape-escrow e-locked">escrow · ${fmtWindow(left)}</span>`
+      : ` · <span class="tape-escrow e-locked">escrow · refund available</span>`;
+  }
+  if (e.state === 2) return ` · <span class="tape-escrow e-disputed">disputed · arbiter must rule</span>`;
+  if (e.state === 3) return ` · <span class="tape-escrow e-released">released · fill moved</span>`;
+  if (e.state === 4) return ` · <span class="tape-escrow e-refunded">refunded · fill back to seller</span>`;
+  return ` · <span class="tape-escrow e-voided">voided · bond slashed</span>`;
 }
 
 function renderObserver(): void {
@@ -472,6 +614,21 @@ function renderAll(): void {
   renderTape();
   renderObserver();
   updateButtons();
+  renderStatus();
+}
+
+/** The deployment strip: pool, arbiter, window, bond — the escrow's terms. */
+function renderStatus(): void {
+  statusPool.textContent = ZAKU_ADDRESS;
+  if (!poolConfig) {
+    statusArbiter.textContent = "—";
+    statusWindow.textContent = "—";
+    statusBond.textContent = "—";
+    return;
+  }
+  statusArbiter.textContent = poolConfig.arbiter;
+  statusWindow.textContent = `${Number(poolConfig.settleWindow)} s`;
+  statusBond.textContent = `${Number(poolConfig.lockBond) / 1e18} tBNB`;
 }
 
 // --- actions ----------------------------------------------------------------
@@ -493,7 +650,7 @@ async function onConnect(): Promise<void> {
     const bal = await session.publicClient.getBalance({ address: session.account });
     balanceBadge.textContent = `${(Number(bal) / 1e18).toFixed(3)} tBNB`;
 
-    log(`wallet ${session.account} on BSC testnet`, "ok");
+    log(`connected — ${short(session.account, 4)} on BSC testnet`, "ok");
     if (!isDeployed) log("pool contract not deployed yet — see banner above", "err");
     await refresh();
   } catch (e) {
@@ -518,6 +675,8 @@ function onDisconnect(): void {
   matches = [];
   reveals.clear();
   opens.clear();
+  settleConf.clear();
+  escrows.clear();
   pickId = null;
   batchSel.clear();
 
@@ -549,11 +708,11 @@ async function onSeal(): Promise<void> {
     const size = toScaled6(sizeInput.value, "size");
     const ttl = Number(ttlSelect.value);
 
-    log("encrypting quote in your browser (FHE WASM)…");
+    log("encrypting your price, side and size in the browser — the chain never receives them in the clear…");
     const tx = await sealQuote(session, side, rate, size, ttl);
-    log(`sealing ${side} ${fmtSize(size)} USDT @ ${fmtRate(rate)} — tx ${short(tx)}`, "ok");
+    log(`sealed a ${side} of ${fmtSize(size)} USDT at ${fmtRate(rate)} — tx ${short(tx)}`, "ok");
     await session.publicClient.waitForTransactionReceipt({ hash: tx });
-    log("quote sealed on-chain — chain holds ciphertext only", "ok");
+    log("quote sealed — the chain holds ciphertext handles only", "ok");
     await refresh();
     // record the side of the quote we just sealed (not yet in the side map)
     for (const q of quotes) {
@@ -742,36 +901,136 @@ async function onReveal(id: number): Promise<void> {
   renderAll();
 }
 
-async function onSettle(id: number): Promise<void> {
-  if (!session) return;
+/** Contract custom errors → the sentence a trader should read. */
+function escrowErrText(e: unknown): string {
+  const t = errText(e);
+  const table: [string, string][] = [
+    ["WrongBond", "bond mismatch — the pool expects the exact LOCK_BOND amount"],
+    ["InvalidMatch", "no such match"],
+    ["EscrowExists", "this match already has an escrow record — terminal states never reopen"],
+    ["EscrowBusy", "another escrow is live — the pool holds one lock at a time"],
+    ["EscrowNotLocked", "the escrow is not in a state that action allows"],
+    ["NotOpened", "both makers must open the match first"],
+    ["NotMaker", "only the two makers of this match can do that"],
+    ["NotArbiter", "only the arbiter can rule on a live escrow"],
+    ["WindowNotExpired", "the settlement window is still running — wait for it to elapse"],
+    ["SettlementIncomplete", "release needs BOTH sides to attest the NGN leg first"],
+    ["MutualAttested", "both sides already attested — release instead of refund"],
+    ["PayerClaimed", "the other side already claimed payment — dispute instead of refund"],
+    ["BondTransferFailed", "the bond could not be returned — try again"],
+    ["MatchRateLimited", `cooldown — the pool allows one match attempt per ${MATCH_COOLDOWN_S}s per wallet`],
+  ];
+  for (const [key, msg] of table) if (t.includes(key)) return msg;
+  return t;
+}
+
+/**
+ * v5 lock (seller side): shield the exact fill, authorise the token on
+ * the handle, move the ciphertext INTO THE POOL, then post the bond.
+ * Four txs because the token wrapper has no pull API — the same two-step
+ * the fork suite replays on the live stack.
+ */
+async function onLock(id: number): Promise<void> {
+  if (!session || !poolConfig) return;
   const m = matches.find((x) => x.id === id);
   const rev = reveals.get(id);
   if (!m || !rev || !rev.matched) return;
 
-  const qa = quotes.find((q) => q.id === m.quoteA);
-  const qb = quotes.find((q) => q.id === m.quoteB);
-  const mySellQuote =
-    qa && isParty(qa) && sideOf(qa.id) === "SELL" ? qa : qb && isParty(qb) && sideOf(qb.id) === "SELL" ? qb : undefined;
-  const counterparty = !mySellQuote || !qa || !qb ? undefined : mySellQuote === qa ? qb : qa;
-  if (!mySellQuote || !counterparty) {
-    log("settlement: the connected wallet is not the seller of this match", "err");
-    return;
-  }
-
   try {
-    log(`settlement: shielding ${fmtSize(rev.fillSize)} cUSDCMock into an encrypted balance…`);
+    log(`escrow: shielding ${fmtSize(rev.fillSize)} cUSDCMock into an encrypted balance…`);
     await shieldForSettlement(session, rev.fillSize);
-    log("shielded — balance is a ciphertext handle now, not a number", "ok");
+    log("shielded — the balance is a ciphertext handle now, not a number", "ok");
 
-    log("granting the fill handle to the settlement token (one ACL call)…");
+    log("authorising the settlement token on the fill handle (one ACL call)…");
     await grantFillToToken(session, m.fillSize);
-    log("grant recorded — public Allowed event shows the handle, never the amount", "ok");
+    log("grant recorded — the public Allowed event shows the handle, never the amount", "ok");
 
-    const tx = await settleFill(session, counterparty.maker, m.fillSize);
-    log(`settled — confidentialTransfer ${short(tx)} · the amount never appears in calldata`, "ok");
-    markSettled(id);
+    log("moving the fill into the pool's custody — the amount never appears in calldata…");
+    await moveFill(session, ZAKU_ADDRESS, m.fillSize);
+
+    log(`posting the ${Number(poolConfig.lockBond) / 1e18} tBNB bond and opening the settlement window…`);
+    const tx = await lockEscrow(session, id, poolConfig.lockBond);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`escrow locked — the pool holds the fill and the bond until release, refund or a ruling · tx ${short(tx)}`, "ok");
+    await refresh();
   } catch (e) {
-    log(`settlement failed: ${errText(e)}`, "err");
+    log(`lock failed: ${escrowErrText(e)}`, "err");
+  }
+  renderAll();
+}
+
+/** Permissionless release once both makers attested — anyone may call it. */
+async function onRelease(id: number): Promise<void> {
+  if (!session) return;
+  try {
+    log(`releasing match #${id} — both sides attested, the fill moves to the counterparty…`);
+    const tx = await releaseEscrow(session, id);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`released — fill to the counterparty, bond back to the locker · tx ${short(tx)}`, "ok");
+    await refresh();
+  } catch (e) {
+    log(`release failed: ${escrowErrText(e)}`, "err");
+  }
+  renderAll();
+}
+
+/** Permissionless refund once the window elapsed with nobody claiming payment. */
+async function onRefund(id: number): Promise<void> {
+  if (!session) return;
+  try {
+    log(`refunding match #${id} — the window elapsed with no payment claim, the fill returns to the locker…`);
+    const tx = await refundEscrow(session, id);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`refunded — fill back to the locker, bond returned · tx ${short(tx)}`, "ok");
+    await refresh();
+  } catch (e) {
+    log(`refund failed: ${escrowErrText(e)}`, "err");
+  }
+  renderAll();
+}
+
+/** Either maker freezes the timeout: from here only an arbiter ruling ends it. */
+async function onDispute(id: number): Promise<void> {
+  if (!session) return;
+  try {
+    log(`disputing match #${id} — the settlement window freezes; only the arbiter can end this now…`);
+    const tx = await disputeEscrow(session, id);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`disputed — timeout frozen, arbiter must rule · tx ${short(tx)}`, "ok");
+    await refresh();
+  } catch (e) {
+    log(`dispute failed: ${escrowErrText(e)}`, "err");
+  }
+  renderAll();
+}
+
+/** Arbiter ruling, binary: whole fill one way (release) or back (refund). */
+async function onArbitrate(id: number, release: boolean): Promise<void> {
+  if (!session) return;
+  const what = release ? "release the fill to the counterparty" : "refund the fill to the locker";
+  try {
+    log(`ruling on match #${id} — ${what}…`);
+    const tx = await arbitrateEscrow(session, id, release);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`ruled — ${what} · tx ${short(tx)}`, "ok");
+    await refresh();
+  } catch (e) {
+    log(`ruling failed: ${escrowErrText(e)}`, "err");
+  }
+  renderAll();
+}
+
+/** Arbiter: this lock never held real tokens — bond slashed, no fill moves. */
+async function onVoid(id: number): Promise<void> {
+  if (!session) return;
+  try {
+    log(`voiding match #${id} — no fill moves; the bond is slashed to the counterparty…`);
+    const tx = await voidEscrowTx(session, id);
+    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    log(`voided — bond slashed to the counterparty, the slot reopens · tx ${short(tx)}`, "ok");
+    await refresh();
+  } catch (e) {
+    log(`void failed: ${escrowErrText(e)}`, "err");
   }
   renderAll();
 }
@@ -851,6 +1110,27 @@ async function refresh(): Promise<void> {
     for (const [k, v] of nextOpens) opens.set(k, v);
     settleConf.clear();
     for (const [k, v] of nextConf) settleConf.set(k, v);
+
+    // v5 escrow rows — one read per match, plus the deployment params once
+    const nextEscrows = new Map<number, EscrowRow>();
+    for (const m of nextMatches) {
+      try {
+        nextEscrows.set(m.id, await readEscrow(session, m.id));
+      } catch {
+        // a pre-v5 build behind this env var has no escrow getter — treat
+        // every match as "never locked" instead of failing the whole refresh
+      }
+    }
+    escrows.clear();
+    for (const [k, v] of nextEscrows) escrows.set(k, v);
+    if (!poolConfig) {
+      try {
+        poolConfig = await readPoolConfig(session);
+      } catch {
+        // a v4 build behind this env var has no escrow getters — the tape
+        // simply shows no escrow and the lock button stays away
+      }
+    }
     renderAll();
   } catch (e) {
     log(`refresh failed: ${errText(e)}`, "err");
@@ -869,13 +1149,13 @@ function init(): void {
 
   sideBuy.addEventListener("click", () => setSide("BUY"));
   sideSell.addEventListener("click", () => setSide("SELL"));
-  connectBtn.addEventListener("click", onConnect);
-  sealBtn.addEventListener("click", onSeal);
-  matchBtn.addEventListener("click", onMatch);
-  batchBtn.addEventListener("click", onBatch);
-  observerBtn.addEventListener("click", onObserverAttempt);
-  mandateBtn.addEventListener("click", onSignMandate);
-  relayBtn.addEventListener("click", onRelay);
+  connectBtn.addEventListener("click", () => guard(onConnect));
+  sealBtn.addEventListener("click", () => guard(onSeal));
+  matchBtn.addEventListener("click", () => guard(onMatch));
+  batchBtn.addEventListener("click", () => guard(onBatch));
+  observerBtn.addEventListener("click", () => guard(onObserverAttempt));
+  mandateBtn.addEventListener("click", () => guard(onSignMandate));
+  relayBtn.addEventListener("click", () => guard(onRelay));
   agentInput.addEventListener("input", updateAgentState);
   agentMineBtn.addEventListener("click", () => {
     if (!session) return;
@@ -887,11 +1167,28 @@ function init(): void {
   if (mandate && !agentInput.value.trim()) agentInput.value = mandate.agent;
 
   updateButtons();
+  renderStatus();
+  // deployment params are not session state — read them straight from the
+  // chain so the strip is honest even before a wallet connects
+  readPoolConfigAnon()
+    .then((c) => {
+      poolConfig = c;
+      renderStatus();
+    })
+    .catch(() => {
+      /* no RPC yet — the strip keeps its placeholders until connect */
+    });
   window.setInterval(() => void refresh(), 6000);
   // live countdown for the per-wallet match cooldown (1s tick — the 6s
   // refresh alone makes the "wait Ns" text jump too slowly)
   window.setInterval(() => {
     if (Date.now() < matchCooldownUntil) updateButtons();
+  }, 1000);
+  // escrow window countdown: the settlement window runs in real time, so
+  // the tape chip ticks every second and "refund available" appears the
+  // moment the window elapses (the 6s refresh would lag it visibly)
+  window.setInterval(() => {
+    if (escrows.size > 0) renderTape();
   }, 1000);
 }
 
