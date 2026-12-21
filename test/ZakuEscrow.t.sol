@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
+import {EncryptedInput} from "@fhevm/forge/LibEncryptedInput.sol";
+import {ebool, euint64, externalEbool, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {ZakuPool} from "../src/ZakuPool.sol";
+import {ConfidentialTokenMock} from "./mocks/ConfidentialTokenMock.sol";
+
+/// @dev The FHE ACL contract — the same call a trader's wallet makes when
+///      it authorises the settlement token on a fill handle.
+interface IACL {
+    function allow(bytes32 handle, address account) external;
+}
+
+/// @notice v5 settlement escrow: the crypto side of a trade is HELD by the
+///         pool until both makers attest, the window expires, or the arbiter
+///         rules. Local unit suite — the same flows are replayed against the
+///         live Zama cUSDC stack in test/SettleFork.t.sol.
+///
+///         Roles here: `seller` locks the fill (they hold the crypto),
+///         `buyer` is the counterparty, `charlie` is a stranger proving the
+///         release/refund paths are permissionless, and THIS contract is the
+///         arbiter (matching the demo deployment, where the deployer is the
+///         arbiter).
+contract ZakuEscrowTest is TestFhevm {
+    uint64 internal constant WINDOW = 3600;
+
+    ZakuPool internal pool;
+    /// @dev Cached from `pool.LOCK_BOND()`: reading it inline is itself an
+    ///      external call, and inside a `vm.expectRevert` block it would
+    ///      consume the expectation instead of the call under test.
+    uint256 internal bond;
+    ConfidentialTokenMock internal token;
+
+    address internal seller;
+    uint256 internal sellerPk;
+    address internal buyer;
+    uint256 internal buyerPk;
+    address internal charlie;
+
+    function setUp() public override {
+        super.setUp();
+        token = new ConfidentialTokenMock();
+        // arbiter = this test contract, so the suite can rule
+        pool = new ZakuPool(address(this), address(token), WINDOW);
+        bond = pool.LOCK_BOND();
+        (seller, sellerPk) = makeAddrAndKey("seller");
+        (buyer, buyerPk) = makeAddrAndKey("buyer");
+        (charlie,) = makeAddrAndKey("charlie");
+        vm.deal(seller, 1 ether);
+        vm.deal(buyer, 1 ether);
+        vm.deal(charlie, 1 ether);
+    }
+
+    // --- helpers ------------------------------------------------------------
+
+    function _submit(address maker, bool side, uint64 price, uint64 size) internal returns (uint256 id) {
+        EncryptedInput memory input = encryptValues(tvBool(side), tvUint64(price), tvUint64(size), address(pool), maker);
+        vm.prank(maker);
+        id = pool.submitQuote(
+            input.externalEboolAt(0),
+            input.externalEuint64At(1),
+            input.externalEuint64At(2),
+            input.inputProof(),
+            uint64(block.timestamp + 1 hours)
+        );
+    }
+
+    function _open(uint256 matchId) internal {
+        (uint256 quoteA, uint256 quoteB,,,) = pool.getMatch(matchId);
+        (address makerA,,,,,) = pool.getQuote(quoteA);
+        (address makerB,,,,,) = pool.getQuote(quoteB);
+        vm.prank(makerA);
+        pool.reveal(matchId);
+        vm.prank(makerB);
+        pool.reveal(matchId);
+    }
+
+    /// @dev buyer buys 6 @ 100, seller sells 6 @ 90 → overlap at 95, fill 6.
+    ///      Seller shields 100 first, so after the fill they hold 94.
+    function _trade() internal returns (uint256 matchId) {
+        token.mint(seller, 100);
+        uint256 buyId = _submit(buyer, true, 100, 6);
+        uint256 sellId = _submit(seller, false, 90, 6);
+        pool.matchQuotes(buyId, sellId);
+        _open(0);
+        return 0;
+    }
+
+    /// @dev A second, independent match on the same pair (rate limit needs
+    ///      a 15s gap — warp first). Left SEALED: the caller decides whether
+    ///      to open it, because `lockSettlement` refuses a match neither
+    ///      maker has revealed.
+    function _secondMatch() internal returns (uint256 matchId) {
+        vm.warp(block.timestamp + pool.MATCH_COOLDOWN() + 1);
+        uint256 buyId = _submit(buyer, true, 100, 6);
+        uint256 sellId = _submit(seller, false, 90, 6);
+        pool.matchQuotes(buyId, sellId);
+        return 1;
+    }
+
+    /// @dev The two-step lock exactly as the demo does it: the seller
+    ///      authorises the token on the fill handle, moves the ciphertext to
+    ///      the pool, THEN posts the bond. (The token has no pull API, so
+    ///      these cannot be one transaction.)
+    ///
+    ///      The ACL grant is sent by the SELLER's address, not by this test
+    ///      contract — the ACL only lets an address re-grant a handle it is
+    ///      itself allowed to use, and after reveal() that is the pair (plus
+    ///      the pool). A test contract calling `FHE.allow` directly would
+    ///      also need its own coprocessor config; going through the ACL
+    ///      contract mirrors what the seller's wallet actually sends.
+    function _lock(uint256 matchId) internal {
+        (,,,, euint64 fillSize) = pool.getMatch(matchId);
+        bytes32 handle = euint64.unwrap(fillSize);
+        address acl = getCoprocessorConfig(address(pool)).ACLAddress;
+
+        vm.startPrank(seller);
+        IACL(acl).allow(handle, address(token));
+        token.confidentialTransfer(address(pool), fillSize);
+        pool.lockSettlement{value: bond}(matchId);
+        vm.stopPrank();
+    }
+
+    function _sellerBal() internal returns (uint64) {
+        return decrypt(token.confidentialBalanceOf(seller), address(token), sellerPk);
+    }
+
+    function _buyerBal() internal returns (uint64) {
+        return decrypt(token.confidentialBalanceOf(buyer), address(token), buyerPk);
+    }
+
+    function _state(uint256 matchId) internal view returns (ZakuPool.EscrowState s) {
+        (,,, s) = pool.escrows(matchId);
+    }
+
+    // --- release ------------------------------------------------------------
+
+    function test_releaseAfterMutualAttestation() public {
+        _trade();
+        _lock(0);
+        assertEq(_sellerBal(), 94, "fill is with the pool");
+
+        vm.prank(seller);
+        pool.confirmSettlement(0);
+        vm.prank(buyer);
+        pool.confirmSettlement(0);
+
+        // permissionless: a stranger releases
+        vm.prank(charlie);
+        pool.releaseSettlement(0);
+
+        assertEq(_buyerBal(), 6, "buyer received the fill");
+        assertEq(_sellerBal(), 94, "seller balance untouched by release");
+        assertEq(address(pool).balance, 0, "bond returned to locker");
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Released), "terminal");
+        assertEq(pool.activeEscrow(), 0, "serial slot freed");
+    }
+
+    function test_releaseRequiresMutualAttestation() public {
+        _trade();
+        _lock(0);
+
+        vm.expectRevert(ZakuPool.SettlementIncomplete.selector);
+        pool.releaseSettlement(0);
+
+        vm.prank(seller);
+        pool.confirmSettlement(0);
+        vm.expectRevert(ZakuPool.SettlementIncomplete.selector);
+        pool.releaseSettlement(0);
+
+        vm.prank(buyer);
+        pool.confirmSettlement(0);
+        vm.prank(charlie);
+        pool.releaseSettlement(0);
+        assertEq(_buyerBal(), 6, "both attestations open the release");
+    }
+
+    // --- lock guards --------------------------------------------------------
+
+    function test_lockGuards() public {
+        _trade();
+
+        vm.prank(seller);
+        vm.expectRevert(ZakuPool.InvalidMatch.selector);
+        pool.lockSettlement{value: bond}(99);
+
+        vm.prank(seller);
+        vm.expectRevert(ZakuPool.WrongBond.selector);
+        pool.lockSettlement{value: bond - 1}(0);
+
+        vm.prank(charlie);
+        vm.expectRevert(ZakuPool.NotMaker.selector);
+        pool.lockSettlement{value: bond}(0);
+
+        // match 1 exists but neither maker opened it — the locker would not
+        // know the fill handle they are supposed to have moved
+        _secondMatch();
+        vm.prank(seller);
+        vm.expectRevert(ZakuPool.NotOpened.selector);
+        pool.lockSettlement{value: bond}(1);
+
+        _lock(0);
+
+        vm.prank(seller);
+        vm.expectRevert(ZakuPool.EscrowExists.selector);
+        pool.lockSettlement{value: bond}(0);
+
+        // serial slot: a second live lock is refused while 0 is open
+        vm.prank(seller);
+        vm.expectRevert(ZakuPool.EscrowBusy.selector);
+        pool.lockSettlement{value: bond}(1);
+    }
+
+    // --- refund -------------------------------------------------------------
+
+    function test_refundAfterWindow() public {
+        _trade();
+        _lock(0);
+
+        vm.expectRevert(ZakuPool.WindowNotExpired.selector);
+        pool.refundSettlement(0);
+
+        vm.warp(block.timestamp + WINDOW);
+        uint256 sellerEthBefore = seller.balance;
+
+        vm.prank(charlie);
+        pool.refundSettlement(0);
+
+        assertEq(_sellerBal(), 100, "fill returned to the locker");
+        assertEq(seller.balance, sellerEthBefore + bond, "bond returned");
+        assertEq(address(pool).balance, 0, "pool holds nothing");
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Refunded), "terminal");
+        assertEq(pool.activeEscrow(), 0, "serial slot freed");
+    }
+
+    function test_refundBlockedByCounterpartyClaim() public {
+        _trade();
+        _lock(0);
+
+        // the NGN payer claims they paid — the locker cannot take it back
+        vm.prank(buyer);
+        pool.confirmSettlement(0);
+
+        vm.warp(block.timestamp + WINDOW);
+        vm.expectRevert(ZakuPool.PayerClaimed.selector);
+        pool.refundSettlement(0);
+
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Locked), "still locked");
+    }
+
+    function test_refundBlockedByMutualAttestation() public {
+        _trade();
+        _lock(0);
+
+        vm.prank(seller);
+        pool.confirmSettlement(0);
+        vm.prank(buyer);
+        pool.confirmSettlement(0);
+
+        vm.warp(block.timestamp + WINDOW);
+        vm.expectRevert(ZakuPool.MutualAttested.selector);
+        pool.refundSettlement(0);
+
+        // and the mutual attestations do open the release instead
+        vm.prank(charlie);
+        pool.releaseSettlement(0);
+        assertEq(_buyerBal(), 6, "released instead of refunded");
+    }
+
+    // --- dispute + arbiter --------------------------------------------------
+
+    function test_disputeFreezesTimeoutThenArbiterReleases() public {
+        _trade();
+        _lock(0);
+
+        vm.prank(buyer);
+        pool.disputeSettlement(0);
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Disputed), "frozen");
+
+        vm.warp(block.timestamp + WINDOW);
+        vm.expectRevert(ZakuPool.EscrowNotLocked.selector);
+        pool.refundSettlement(0);
+
+        pool.arbitrate(0, true);
+
+        assertEq(_buyerBal(), 6, "arbiter released to the counterparty");
+        assertEq(address(pool).balance, 0, "bond returned to locker");
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Released), "terminal");
+        assertEq(pool.activeEscrow(), 0, "serial slot freed");
+    }
+
+    function test_arbiterCanRefundWithoutDispute() public {
+        _trade();
+        _lock(0);
+
+        pool.arbitrate(0, false);
+
+        assertEq(_sellerBal(), 100, "fill back to the locker");
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Refunded), "terminal");
+        assertEq(pool.activeEscrow(), 0, "serial slot freed");
+    }
+
+    function test_onlyArbiterCanRule() public {
+        _trade();
+        _lock(0);
+
+        vm.prank(charlie);
+        vm.expectRevert(ZakuPool.NotArbiter.selector);
+        pool.arbitrate(0, true);
+
+        vm.prank(seller);
+        vm.expectRevert(ZakuPool.NotArbiter.selector);
+        pool.voidEscrow(0);
+
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Locked), "untouched");
+        assertEq(address(pool).balance, bond, "bond still held");
+    }
+
+    function test_voidSlashesBondToCounterparty() public {
+        _trade();
+        _lock(0);
+
+        uint256 buyerEthBefore = buyer.balance;
+
+        // the arbiter finds the lock never held a real receipt: bond to the
+        // counterparty, no fill moves, slot reopens
+        vm.expectEmit(true, false, false, true);
+        emit ZakuPool.SettlementVoided(0, buyer);
+        pool.voidEscrow(0);
+
+        assertEq(buyer.balance, buyerEthBefore + bond, "bond slashed");
+        assertEq(address(pool).balance, 0, "pool holds nothing");
+        assertEq(_sellerBal(), 94, "fill untouched by a void");
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Voided), "terminal");
+        assertEq(pool.activeEscrow(), 0, "serial slot freed");
+    }
+
+    // --- serial slot lifecycle ---------------------------------------------
+
+    function test_serialSlotFreesAfterTerminalState() public {
+        _trade();
+        _lock(0);
+        vm.prank(seller);
+        pool.confirmSettlement(0);
+        vm.prank(buyer);
+        pool.confirmSettlement(0);
+        vm.prank(charlie);
+        pool.releaseSettlement(0);
+
+        uint256 second = _secondMatch();
+        _open(second);
+        _lock(second);
+        assertEq(pool.activeEscrow(), second + 1, "new lock owns the slot");
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Released), "old escrow stays terminal");
+
+        // and the terminal match can never be locked again
+        vm.prank(seller);
+        vm.expectRevert(ZakuPool.EscrowExists.selector);
+        pool.lockSettlement{value: bond}(0);
+    }
+}

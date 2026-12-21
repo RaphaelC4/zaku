@@ -31,13 +31,14 @@ interface IACL {
     function isAllowed(bytes32 handle, address account) external view returns (bool);
 }
 
-/// @notice Phase 2 settlement gate: after both makers open a match, the
-///         seller moves the EXACT fill-size ciphertext to the buyer through
-///         cUSDCMock. No plaintext amount ever appears in any transaction.
+/// @notice v5 settlement gate: after both makers open a match, the seller
+///         moves the EXACT fill-size ciphertext into the ZakuPool escrow
+///         through cUSDCMock, posts the lock bond, and the fill only moves
+///         again on a release, refund or arbiter ruling. No plaintext amount
+///         ever appears in any transaction.
 ///
-///         Open question this test answers empirically (office-hours
-///         candidate): does the wrapper need its own ACL grant on the
-///         pool's fillSize handle, or is the sender's grant enough?
+///         Replayed against the real deployed wrapper, ACL and cUSDC on BSC
+///         testnet — the local mock stack cannot answer these questions.
 contract SettleForkTest is TestFhevm {
     // BSC testnet (chainId 97) addresses — docs.zama.org/protocol/addresses
     address constant USDC = 0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC;
@@ -54,7 +55,7 @@ contract SettleForkTest is TestFhevm {
     function _setup() internal {
         StdFhevmChains.FhevmChain memory chain = getFhevmChain("testnet", "bnb_smart_chain_testnet");
         fhevm.createSelectFork(chain);
-        pool = new ZakuPool();
+        pool = new ZakuPool(address(this), CUSDC, 3600);
         (seller, sellerPk) = makeAddrAndKey("seller");
         (buyer, buyerPk) = makeAddrAndKey("buyer");
         (charlie,) = makeAddrAndKey("charlie");
@@ -106,45 +107,117 @@ contract SettleForkTest is TestFhevm {
         (,,,, fillSize) = pool.getMatch(0);
     }
 
-    function test_settlementOnLiveStack() public {
+    /// @notice v5 on the LIVE Zama stack: the seller shields, the match is
+    ///         opened, the fill ciphertext is moved to the pool, the lock
+    ///         bond is posted, both makers attest the NGN leg, and a
+    ///         STRANGER releases. End state: buyer holds the fill, seller is
+    ///         down exactly the fill, the pool holds neither the ciphertext
+    ///         nor the bond.
+    ///
+    ///         This is the answer to the question the v4 test asked with a
+    ///         direct transfer: can the pool hold the same ciphertext the
+    ///         seller could spend, and hand it to the counterparty later?
+    function test_escrowLockAndReleaseOnLiveStack() public {
         _setup();
         _shield(seller, 100);
 
         euint64 fillSize = _matchAndGetFillSize();
 
-        // Phase 1 proved both makers can DECRYPT fillSize. Settlement asks a
-        // different question: can the seller USE the same ciphertext as a
-        // transfer amount inside the wrapper contract?
         euint64 sellerBefore = IConfidentialWrapper(CUSDC).confidentialBalanceOf(seller);
         assertEq(decrypt(sellerBefore, CUSDC, sellerPk), 100, "seller shielded 100");
 
-        // The wrapper computes on fillSize, so the wrapper needs its own ACL
-        // grant. The ACL allows any address already on the handle to re-grant
-        // it (ACL.allow: `isAllowed(handle, msg.sender)`), and reveal() —
-        // consent-to-open — granted the seller — so the seller authorizes
-        // the settlement token, one line, no pool involvement. This grant is
-        // persistent and visible (an Allowed event): it reveals that handle H
-        // is now spendable by the token, not what H is worth.
+        // The wrapper computes on fillSize, so it needs its own ACL grant.
+        // The ACL lets any address already on the handle re-grant it, and
+        // reveal() granted the seller — so the seller authorizes the
+        // settlement token, one line. Persistent and visible (Allowed event):
+        // it reveals that handle H is spendable by the token, not what H is.
         bytes32 fillHandle = euint64.unwrap(fillSize);
         assertFalse(IACL(ACL).isAllowed(fillHandle, CUSDC), "token not allowed yet");
         vm.prank(seller);
         IACL(ACL).allow(fillHandle, CUSDC);
         assertTrue(IACL(ACL).isAllowed(fillHandle, CUSDC), "token allowed after grant");
 
-        // NOTE: confidentialTransfer returns a handle (the resulting balance
-        // ciphertext), not a bool. The interface must declare `returns (euint64)`;
-        // declaring `returns (bool)` made solc's ABI validation revert with
-        // empty data at the first instruction after the call (empirically
-        // bisected on the live stack: settle_v4..v7).
+        // Step 1 of the two-step lock: the token has no pull API, so the
+        // seller pushes the ciphertext to the pool in their own tx.
+        vm.deal(seller, 1 ether);
         vm.prank(seller);
-        IConfidentialWrapper(CUSDC).confidentialTransfer(buyer, fillSize);
+        IConfidentialWrapper(CUSDC).confidentialTransfer(address(pool), fillSize);
 
-        euint64 buyerAfter = IConfidentialWrapper(CUSDC).confidentialBalanceOf(buyer);
-        euint64 sellerAfter = IConfidentialWrapper(CUSDC).confidentialBalanceOf(seller);
-        uint256 buyerGot = decrypt(buyerAfter, CUSDC, buyerPk);
-        assertEq(buyerGot, 6, "buyer received fill");
-        uint256 sellerLeft = decrypt(sellerAfter, CUSDC, sellerPk);
-        assertEq(sellerLeft, 94, "seller balance decremented");
+        // Step 2: post the bond and open the escrow window. The bond is read
+        // into a local first — `pool.LOCK_BOND()` inline would be an
+        // external call, and it would eat the prank above it.
+        uint256 bond = pool.LOCK_BOND();
+        vm.prank(seller);
+        pool.lockSettlement{value: bond}(0);
+        assertEq(address(pool).balance, bond, "bond held by the pool");
+        assertEq(pool.activeEscrow(), 1, "serial slot taken (matchId + 1)");
+
+        // Neither maker can take it alone: release needs both attestations.
+        vm.prank(charlie);
+        vm.expectRevert(ZakuPool.SettlementIncomplete.selector);
+        pool.releaseSettlement(0);
+
+        vm.prank(seller);
+        pool.confirmSettlement(0);
+        vm.prank(buyer);
+        pool.confirmSettlement(0);
+
+        // permissionless — a stranger settles it
+        vm.prank(charlie);
+        pool.releaseSettlement(0);
+
+        uint256 buyerGot = decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(buyer), CUSDC, buyerPk);
+        assertEq(buyerGot, 6, "buyer received the fill");
+        uint256 sellerLeft = decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(seller), CUSDC, sellerPk);
+        assertEq(sellerLeft, 94, "seller balance decremented by exactly the fill");
+        assertEq(address(pool).balance, 0, "bond returned to the locker");
+        assertEq(pool.activeEscrow(), 0, "serial slot freed");
+    }
+
+    /// @notice The arbiter path on the LIVE stack: a buyer who claims the
+    ///         NGN leg settled blocks the timeout refund, disputes instead,
+    ///         and the arbiter rules — the fill moves, the bond returns.
+    function test_arbiterRulesDisputeOnLiveStack() public {
+        _setup();
+        _shield(seller, 100);
+
+        euint64 fillSize = _matchAndGetFillSize();
+
+        vm.prank(seller);
+        IACL(ACL).allow(euint64.unwrap(fillSize), CUSDC);
+
+        vm.deal(seller, 1 ether);
+        vm.prank(seller);
+        IConfidentialWrapper(CUSDC).confidentialTransfer(address(pool), fillSize);
+
+        // bond read into a local first: `pool.LOCK_BOND()` inline would eat
+        // the prank above it (it is an external call of its own)
+        uint256 bond = pool.LOCK_BOND();
+        vm.prank(seller);
+        pool.lockSettlement{value: bond}(0);
+
+        // the NGN payer claims they paid — from here the locker cannot take
+        // the fill back, even after the window elapses
+        vm.prank(buyer);
+        pool.confirmSettlement(0);
+
+        vm.warp(block.timestamp + pool.SETTLE_WINDOW());
+        vm.expectRevert(ZakuPool.PayerClaimed.selector);
+        pool.refundSettlement(0);
+
+        // the locker disputes; the timeout is frozen until the arbiter rules
+        vm.prank(seller);
+        pool.disputeSettlement(0);
+        vm.expectRevert(ZakuPool.EscrowNotLocked.selector);
+        pool.refundSettlement(0);
+
+        // this contract is the arbiter (demo deployment: deployer rules)
+        pool.arbitrate(0, true);
+
+        uint256 buyerGot = decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(buyer), CUSDC, buyerPk);
+        assertEq(buyerGot, 6, "arbiter released the fill to the counterparty");
+        assertEq(address(pool).balance, 0, "bond returned to the locker");
+        assertEq(pool.activeEscrow(), 0, "serial slot freed");
     }
 
     function test_thirdPartyCannotSpendFill() public {

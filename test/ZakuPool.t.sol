@@ -27,7 +27,7 @@ contract ZakuPoolTest is TestFhevm {
         (alice, alicePk) = makeAddrAndKey("alice");
         (bob, bobPk) = makeAddrAndKey("bob");
         (charlie, charliePk) = makeAddrAndKey("charlie");
-        pool = new ZakuPool();
+        pool = new ZakuPool(address(this), address(0x1), 3600);
     }
 
     // --- helpers ------------------------------------------------------------

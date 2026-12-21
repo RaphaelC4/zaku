@@ -31,7 +31,7 @@ contract ZakuMandateTest is TestFhevm {
         (agent, agentPk) = makeAddrAndKey("agent");
         (bob, bobPk) = makeAddrAndKey("bob");
         (mallory, malloryPk) = makeAddrAndKey("mallory");
-        pool = new ZakuPool();
+        pool = new ZakuPool(address(this), address(0x1), 3600);
     }
 
     // --- helpers ------------------------------------------------------------

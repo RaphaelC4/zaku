@@ -4,6 +4,16 @@ pragma solidity ^0.8.24;
 import {FHE, ebool, euint64, externalEbool, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
+/// @dev Minimal view of the confidential settlement token (the Zama cUSDC
+///      wrapper on BSC testnet). The pool only ever MOVES ciphertext — it
+///      never reads or writes a plaintext amount. The wrapper is a
+///      deployed protocol contract with push-style transfers only (no
+///      approve/pull), which is why the escrow lock is two-step and
+///      arbiter-verified (see docs/THREAT-MODEL.md §6).
+interface IConfidentialToken {
+    function confidentialTransfer(address to, euint64 encryptedAmount) external returns (euint64);
+}
+
 /// @title ZakuPool — dark pool with sealed quotes (BSC testnet).
 ///
 /// @notice Traders submit sealed quotes: side, price and size are all
@@ -87,6 +97,74 @@ contract ZakuPool is ZamaBscConfig {
     uint256 public constant MATCH_COOLDOWN = 15;
     mapping(address => uint256) public lastMatchAt;
 
+    // --- settlement escrow + arbiter (v5 — THREAT-MODEL §6) ---------------
+    //
+    //      The NGN leg is off-chain and unverifiable on any chain; what the
+    //      chain CAN do is hold the crypto side so neither party can take it
+    //      alone. Flow: the seller shields fillSize, re-grants the handle to
+    //      the token, moves the ciphertext to this contract (token has no
+    //      pull API — two-step lock), then calls lockSettlement with a bond.
+    //      Release requires BOTH v4 attestations or an arbiter ruling; the
+    //      timeout refunds the locker unless the payer attested (a
+    //      money-claim freezes refund); a dispute freezes the timeout until
+    //      the arbiter rules.
+    //
+    //      Honest limits (docs/THREAT-MODEL.md §6):
+    //      - lock attribution is verified by the ARBITER against the public
+    //        token Transfer event (handle identity), not on-chain — the
+    //        wrapper has no pull API to make it atomic;
+    //      - receipts are not attributable per match on-chain, so the
+    //        escrow slot is SERIAL (one active lock): a fake lock cannot
+    //        spend a real one's funds, and the arbiter voids it — the lock
+    //        bond slashes to the counterparty, so griefing costs money;
+    //      - the arbiter is trusted (liveness + honest ruling); rulings are
+    //        binary (whole fill one way) — a split would require decrypting
+    //        the fill to the arbiter, not in this build;
+    //      - dispute-side bonds are roadmap, not built.
+    enum EscrowState {
+        None, // no escrow for this match
+        Locked, // fill + bond held by the pool, window running
+        Disputed, // frozen for the arbiter
+        Released, // fill went to the counterparty (terminal)
+        Refunded, // fill went back to the locker (terminal)
+        Voided // no real lock; bond slashed to counterparty (terminal)
+    }
+
+    struct Escrow {
+        address locker; // maker who locked (bond payer, refund recipient)
+        uint64 lockedAt; // window start
+        uint256 bond; // tBNB held while locked
+        EscrowState state;
+    }
+
+    /// @dev matchId => escrow. The auto-getter returns the fields
+    ///      flattened (state as uint8) — the demo reads it directly.
+    mapping(uint256 => Escrow) public escrows;
+
+    /// @dev Serial escrow slot: activeEscrow = matchId + 1 (0 = free).
+    ///      This is what makes non-attributive receipts safe — only one
+    ///      lock can be live, so the pool's balance belongs to it.
+    uint256 public activeEscrow;
+
+    /// @dev Arbiter: rules disputes, voids fake locks. Trusted role —
+    ///      liveness and honest ruling are assumed, stated openly.
+    address public immutable ARBITER;
+
+    /// @dev Confidential settlement token (cUSDC wrapper) — the fill moves
+    ///      through it at release / refund / arbitrate.
+    address public immutable TOKEN;
+
+    /// @dev Seconds from lock to refund-eligible. A deployment parameter:
+    ///      the demo deploys with 60s so the refund path is watchable live;
+    ///      production would deploy 48–72h. Never auto-fires — someone
+    ///      must call refundSettlement.
+    uint64 public immutable SETTLE_WINDOW;
+
+    /// @dev Bond posted by the locker on lock: returned on release,
+    ///      refund or ruling-for-locker; slashed to the counterparty if
+    ///      the arbiter voids a fake lock.
+    uint256 public constant LOCK_BOND = 0.0005 ether;
+
     // --- signed mandate (agent path — see docs/THREAT-MODEL.md §7) ----------
     //
     //      FHE hides the terms; the EIP-712 signature binds them. The maker
@@ -120,6 +198,12 @@ contract ZakuPool is ZamaBscConfig {
     event MatchOpened(uint256 indexed matchId);
     event SettlementConfirmed(uint256 indexed matchId, address indexed party);
     event SettlementCompleted(uint256 indexed matchId);
+    event SettlementLocked(uint256 indexed matchId, address indexed locker);
+    event SettlementDisputed(uint256 indexed matchId, address indexed by);
+    event SettlementReleased(uint256 indexed matchId, address indexed to, address bondTo);
+    event SettlementRefunded(uint256 indexed matchId, address indexed to, address bondTo);
+    event SettlementArbitrated(uint256 indexed matchId, bool releaseToCounterparty, address to);
+    event SettlementVoided(uint256 indexed matchId, address bondTo);
 
     error InvalidQuote();
     error NotMaker();
@@ -133,8 +217,25 @@ contract ZakuPool is ZamaBscConfig {
     error InvalidSignature();
     error MandateAlreadyUsed();
     error BatchTooLarge();
+    error InvalidConfig();
+    error InvalidMatch();
+    error EscrowExists();
+    error EscrowBusy();
+    error EscrowNotActive();
+    error EscrowNotLocked();
+    error WindowNotExpired();
+    error SettlementIncomplete();
+    error MutualAttested();
+    error PayerClaimed();
+    error NotArbiter();
+    error WrongBond();
+    error BondTransferFailed();
 
-    constructor() {
+    constructor(address arbiter_, address token_, uint64 settleWindow_) {
+        if (arbiter_ == address(0) || token_ == address(0) || settleWindow_ == 0) revert InvalidConfig();
+        ARBITER = arbiter_;
+        TOKEN = token_;
+        SETTLE_WINDOW = settleWindow_;
         _DOMAIN_SEPARATOR = keccak256(
             abi.encode(
                 _EIP712_DOMAIN_TYPEHASH, keccak256(bytes("Zaku")), keccak256(bytes("1")), block.chainid, address(this)
@@ -457,11 +558,191 @@ contract ZakuPool is ZamaBscConfig {
     /// @notice True once BOTH makers have attested to settling this match.
     ///         (Demo/UI convenience — the raw flags are the public
     ///         `settlementConfirmed` getters.)
-    function settlementComplete(uint256 matchId) external view returns (bool) {
+    ///         `public` (not `external`) so the escrow paths below can read
+    ///         it internally — an external self-call would be a wasteful
+    ///         re-entrant jump through the dispatcher.
+    function settlementComplete(uint256 matchId) public view returns (bool) {
         Match storage m = _matches[matchId];
         return
             settlementConfirmed[matchId][_quotes[m.quoteA].maker]
                 && settlementConfirmed[matchId][_quotes[m.quoteB].maker];
+    }
+
+    // ---------------------------------------------------------------- escrow
+    //
+    //      The NGN leg of a P2P trade happens in a bank app and no chain
+    //      can see it. What the chain CAN do is hold the crypto side so
+    //      neither party can take it alone. These six functions are the
+    //      whole state machine (THREAT-MODEL §6):
+    //
+    //        lock  → Locked    (fill + bond in the pool, window running)
+    //        release → Released  (both v4 attestations, or the arbiter)
+    //        refund  → Refunded  (window elapsed, nobody claims payment)
+    //        dispute → Disputed  (timeout frozen, arbiter must rule)
+    //        arbitrate → Released | Refunded   (arbiter only, binary)
+    //        void    → Voided    (arbiter: lock with no token receipt)
+    //
+    //      Terminal states never reopen; activeEscrow (the serial slot) is
+    //      cleared on every terminal transition.
+
+    /// @notice Post the lock bond and record this match as the one live
+    ///         escrow. The CRYPTO side is a separate step the locker does
+    ///         first, on the token: `confidentialTransfer(pool, fillSize)`.
+    ///         The token has no pull API, so the two calls cannot be made
+    ///         atomic — attribution of the receipt is therefore checked by
+    ///         the ARBITER against the token's public `ConfidentialTransfer`
+    ///         event, not by this contract (THREAT-MODEL §6.1).
+    ///
+    /// @dev    Guards, in order: exact bond, match exists, no escrow already
+    ///         on this match (so re-locking the same match says so, instead
+    ///         of masquerading as a busy slot), serial slot free, caller is
+    ///         one of the two makers, and both consented to open (only then
+    ///         does the locker know the fill handle they are supposed to
+    ///         have moved). Sides are encrypted, so the contract cannot tell
+    ///         WHICH maker is the seller — the locker is whoever holds the
+    ///         crypto, which is exactly what the arbiter verifies.
+    function lockSettlement(uint256 matchId) external payable {
+        if (msg.value != LOCK_BOND) revert WrongBond();
+        if (matchId >= _matches.length) revert InvalidMatch();
+        if (escrows[matchId].state != EscrowState.None) revert EscrowExists();
+        if (activeEscrow != 0) revert EscrowBusy();
+
+        (address makerA, address makerB) = _matchMakers(matchId);
+        if (msg.sender != makerA && msg.sender != makerB) revert NotMaker();
+        if (!revealed[matchId][makerA] || !revealed[matchId][makerB]) revert NotOpened();
+
+        escrows[matchId] =
+            Escrow({locker: msg.sender, lockedAt: uint64(block.timestamp), bond: msg.value, state: EscrowState.Locked});
+        activeEscrow = matchId + 1;
+        emit SettlementLocked(matchId, msg.sender);
+    }
+
+    /// @notice Permissionless once BOTH makers have attested that the
+    ///         off-chain leg settled: the fill goes to the counterparty and
+    ///         the bond goes back to the locker.
+    function releaseSettlement(uint256 matchId) external {
+        if (escrows[matchId].state != EscrowState.Locked) revert EscrowNotLocked();
+        if (!settlementComplete(matchId)) revert SettlementIncomplete();
+        _resolve(matchId, false);
+    }
+
+    /// @notice Permissionless refund once the settlement window has elapsed
+    ///         with nobody claiming the trade happened. Two guards stop a
+    ///         locker from taking the fill back after the counterparty has
+    ///         already claimed payment: mutual attestation, and the
+    ///         counterparty's own attestation (the NGN payer's claim).
+    ///
+    /// @dev    Never auto-fires — someone must call it. The window is a
+    ///         deployment parameter: 60s in the demo so the path is
+    ///         watchable, 48–72h in production.
+    function refundSettlement(uint256 matchId) external {
+        Escrow storage e = escrows[matchId];
+        if (e.state != EscrowState.Locked) revert EscrowNotLocked();
+        if (block.timestamp < uint256(e.lockedAt) + SETTLE_WINDOW) revert WindowNotExpired();
+        if (settlementComplete(matchId)) revert MutualAttested();
+        if (settlementConfirmed[matchId][_counterparty(matchId, e.locker)]) revert PayerClaimed();
+        _resolve(matchId, true);
+    }
+
+    /// @notice A maker freezes the escrow: from here the window no longer
+    ///         matters and only an arbiter ruling ends it. This is how the
+    ///         counterparty stops a refund they believe is wrong, and how
+    ///         the locker stops a release they believe is wrong.
+    function disputeSettlement(uint256 matchId) external {
+        if (escrows[matchId].state != EscrowState.Locked) revert EscrowNotLocked();
+        (address makerA, address makerB) = _matchMakers(matchId);
+        if (msg.sender != makerA && msg.sender != makerB) revert NotMaker();
+        escrows[matchId].state = EscrowState.Disputed;
+        emit SettlementDisputed(matchId, msg.sender);
+    }
+
+    /// @notice Arbiter ruling on a Locked or Disputed escrow. BINARY ONLY:
+    ///         the whole fill goes one way (THREAT-MODEL §6.3). A split
+    ///         ruling would require decrypting the fill to the arbiter,
+    ///         which this build does not do.
+    function arbitrate(uint256 matchId, bool releaseToCounterparty) external {
+        if (msg.sender != ARBITER) revert NotArbiter();
+        Escrow storage e = escrows[matchId];
+        if (e.state != EscrowState.Locked && e.state != EscrowState.Disputed) revert EscrowNotLocked();
+        emit SettlementArbitrated(matchId, releaseToCounterparty, e.locker);
+        _resolve(matchId, !releaseToCounterparty);
+    }
+
+    /// @notice Arbiter verdict that the lock never held real tokens: the
+    ///         bond is slashed to the counterparty and the slot reopens.
+    ///
+    /// @dev    Moves NO fill on purpose — a fake lock has no receipt to
+    ///         move. Voiding a lock that DID receive tokens would strand
+    ///         them, so in that case the arbiter must `arbitrate` instead;
+    ///         this is a trusted-role mistake, stated plainly in
+    ///         THREAT-MODEL §6.2.
+    function voidEscrow(uint256 matchId) external {
+        if (msg.sender != ARBITER) revert NotArbiter();
+        Escrow storage e = escrows[matchId];
+        if (e.state != EscrowState.Locked && e.state != EscrowState.Disputed) revert EscrowNotLocked();
+
+        address bondTo = _counterparty(matchId, e.locker);
+        uint256 bond = e.bond;
+        e.state = EscrowState.Voided;
+        activeEscrow = 0;
+
+        _returnBond(bondTo, bond);
+        emit SettlementVoided(matchId, bondTo);
+    }
+
+    /// @dev Terminal transition: state first, then the fill, then the bond
+    ///      — so a re-entrant receiver of either finds a closed escrow and
+    ///      a free slot it cannot re-enter (EscrowNotLocked / EscrowBusy).
+    function _resolve(uint256 matchId, bool refund) private {
+        Escrow storage e = escrows[matchId];
+        address locker = e.locker;
+        address fillTo = refund ? locker : _counterparty(matchId, locker);
+        uint256 bond = e.bond;
+
+        e.state = refund ? EscrowState.Refunded : EscrowState.Released;
+        activeEscrow = 0;
+
+        _sendFill(matchId, fillTo);
+        _returnBond(locker, bond);
+
+        if (refund) emit SettlementRefunded(matchId, fillTo, locker);
+        else emit SettlementReleased(matchId, fillTo, locker);
+    }
+
+    /// @dev Move the match's fill ciphertext from this contract to `to`.
+    ///
+    ///      The amount is the FILL HANDLE itself, not a balance read: the
+    ///      pool is ACL-allowed on every fill it computes (`allowThis` at
+    ///      match time), and the pool's token balance equals exactly one
+    ///      fill (the serial slot makes that true), so spending `fillSize`
+    ///      spends the locked receipt. Reading `confidentialBalanceOf(this)`
+    ///      instead would return a handle this contract may not be allowed
+    ///      to use — a view call cannot grant ACL.
+    ///
+    ///      The re-grant to TOKEN is deliberate: the locker originally
+    ///      granted the token permission on this handle, and a locker who
+    ///      revoked it mid-flight must not be able to deadlock release.
+    ///      The pool is allowed on the handle, so it can re-grant.
+    function _sendFill(uint256 matchId, address to) private {
+        euint64 fillSize = _matches[matchId].fillSize;
+        FHE.allow(fillSize, TOKEN);
+        IConfidentialToken(TOKEN).confidentialTransfer(to, fillSize);
+    }
+
+    function _returnBond(address to, uint256 amount) private {
+        (bool ok,) = to.call{value: amount}("");
+        if (!ok) revert BondTransferFailed();
+    }
+
+    function _matchMakers(uint256 matchId) private view returns (address makerA, address makerB) {
+        Match storage m = _matches[matchId];
+        makerA = _quotes[m.quoteA].maker;
+        makerB = _quotes[m.quoteB].maker;
+    }
+
+    function _counterparty(uint256 matchId, address who) private view returns (address) {
+        (address makerA, address makerB) = _matchMakers(matchId);
+        return who == makerA ? makerB : makerA;
     }
 
     /// @dev Per-address cooldown for match attempts (matchQuotes and

@@ -27,7 +27,7 @@ contract ZakuPoolForkTest is TestFhevm {
     function _setupForkAndActors() internal {
         StdFhevmChains.FhevmChain memory chain = getFhevmChain("testnet", "bnb_smart_chain_testnet");
         fhevm.createSelectFork(chain);
-        pool = new ZakuPool();
+        pool = new ZakuPool(address(this), address(0x1), 3600);
         (alice, alicePk) = makeAddrAndKey("alice");
         (bob, bobPk) = makeAddrAndKey("bob");
         (charlie, charliePk) = makeAddrAndKey("charlie");
