@@ -107,7 +107,7 @@ maker signs the mandate in-wallet, the agent wallet relays it via
 | `test/ZakuPoolFork.t.sol` | full-flow E2E against the **live BSC testnet FHEVM stack** (fork) |
 | `test/SettleFork.t.sol` | escrow lock, release and arbiter ruling against the **live Zama cUSDC wrapper** (fork) |
 | `script/Deploy.s.sol` | deploy script (reads `ZAKU_PK` from `.env`, optional `ZAKU_ARBITER` / `ZAKU_TOKEN` / `ZAKU_SETTLE_WINDOW`) |
-| `demo/` | Vite + TypeScript web demo (browser-side encryption, wallet reveal, observer view) |
+| `demo/` | Vite + TypeScript web demo (browser-side encryption, wallet reveal, escrow tape, observer view) |
 | `docs/THREAT-MODEL.md` | confidentiality design, decrypt matrix, **MEV & front-running section** |
 | `docs/JUDGING.md` | hackathon rubric → evidence map |
 | `PLAN.md` | build plan and session log |

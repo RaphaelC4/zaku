@@ -86,6 +86,17 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   `confidentialTransfer`, tx mined). Signer: an injected test-harness
   EIP-1193 provider with real local testnet keys — every tx was a real
   BSC testnet transaction; MetaMask is the intended path for humans.
+- **Full escrow E2E through the real UI, two wallets, live chain (2026-12-22, v5):**
+  seal BUY 6 @ 1,610 (A) + seal SELL 6 @ 1,590 (B) → match on ciphertext →
+  both open → both reveal `FILLED @ 1,600.00 · 6.00 USDT` (midpoint) →
+  seller **LOCK IN ESCROW** (shield → ACL grant → `confidentialTransfer`
+  to the pool → `lockSettlement` + 0.0005 tBNB bond; tape chip counts the
+  60s window down) → both `confirmSettlement` → wallet A calls
+  `releaseSettlement` (permissionless) → chip `released · fill moved`. Read back from chain:
+  `escrows(0)` state 3 (Released), `activeEscrow` back to 0, bond returned
+  to the locker. Zero console errors in the final flow; the transient RPC
+  drops during the run were network-side (connection closed / timed out)
+  and the app recovered on retry.
 
 ## User experience
 
@@ -176,7 +187,7 @@ that cap — a full batch stays inside one transaction's FHE budget.
 | Item | Status |
 |---|---|
 | BSC testnet deployment | [DONE] `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5` on chain 97 (v5 settlement escrow + arbiter) |
-| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v4 address, full 2-wallet E2E incl. settlement |
+| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v5 address, full 2-wallet E2E incl. escrow lock → attest → release |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
 | 3-min video pitch | [DONE] 2:25, burned-in subtitles — https://youtu.be/OXxEGwESmAQ (uploaded 2026-12-18) |
