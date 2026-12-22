@@ -718,6 +718,21 @@ export async function revealFill(session: Session, m: MatchRow): Promise<FillRev
 }
 
 /**
+ * Wait for a tx to be mined AND succeed. viem's `waitForTransactionReceipt`
+ * resolves on reverted txs too, so every success narration must go through
+ * this: a revert throws here and lands in the caller's error log instead of
+ * being read out as a confirmed action. (The 2026-12-22 E2E caught exactly
+ * that — a reverted confirmSettlement was narrated "settlement confirmed"
+ * while the on-chain flag stayed false.)
+ */
+export async function waitOk(session: Session, hash: `0x${string}`): Promise<void> {
+  const r = await session.publicClient.waitForTransactionReceipt({ hash });
+  if (r.status !== "success") {
+    throw new Error(`transaction reverted on-chain — the chain rejected it (tx ${hash.slice(0, 10)}…)`);
+  }
+}
+
+/**
  * Settlement shield (seller-side, v6 lock step 0 — three txs):
  *   mint + approve + wrap  → seller holds an encrypted balance ≥ fillSize
  * The fill itself moves inside `lockSettlement` (the pool pulls it);
@@ -732,7 +747,7 @@ export async function shieldForSettlement(session: Session, amount: bigint): Pro
     account: session.account,
     chain: session.walletClient.chain,
   });
-  await session.publicClient.waitForTransactionReceipt({ hash: approveTx });
+  await waitOk(session, approveTx);
 
   const approveTx2 = await session.walletClient.writeContract({
     address: USDC_ADDRESS,
@@ -742,7 +757,7 @@ export async function shieldForSettlement(session: Session, amount: bigint): Pro
     account: session.account,
     chain: session.walletClient.chain,
   });
-  await session.publicClient.waitForTransactionReceipt({ hash: approveTx2 });
+  await waitOk(session, approveTx2);
 
   const wrapTx = await session.walletClient.writeContract({
     address: CUSDC_ADDRESS,
@@ -752,7 +767,7 @@ export async function shieldForSettlement(session: Session, amount: bigint): Pro
     account: session.account,
     chain: session.walletClient.chain,
   });
-  await session.publicClient.waitForTransactionReceipt({ hash: wrapTx });
+  await waitOk(session, wrapTx);
 }
 
 /**
@@ -778,7 +793,7 @@ export async function ensureOperator(session: Session): Promise<`0x${string}` | 
     account: session.account,
     chain: session.walletClient.chain,
   });
-  await session.publicClient.waitForTransactionReceipt({ hash: tx });
+  await waitOk(session, tx);
   return tx;
 }
 

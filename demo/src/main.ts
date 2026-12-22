@@ -31,6 +31,7 @@ import {
   attemptObserverDecrypt,
   shieldForSettlement,
   ensureOperator,
+  waitOk,
   readEscrow,
   readPoolConfig,
   readPoolConfigAnon,
@@ -710,7 +711,7 @@ async function onSeal(): Promise<void> {
     log("encrypting your price, side and size in the browser — the chain never receives them in the clear…");
     const tx = await sealQuote(session, side, rate, size, ttl);
     log(`sealed a ${side} of ${fmtSize(size)} USDT at ${fmtRate(rate)} — tx ${short(tx)}`, "ok");
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log("quote sealed — the chain holds ciphertext handles only", "ok");
     await refresh();
     // record the side of the quote we just sealed (not yet in the side map)
@@ -761,7 +762,7 @@ async function onRelay(): Promise<void> {
     if (Date.now() / 1000 > Number(m.expiry)) throw new Error("mandate expired — sign again as maker");
     log(`relaying as agent — submitQuoteFor(maker ${short(m.maker)})…`);
     const tx = await relayMandate(session, m);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`quote relayed — QuoteSubmittedFor: maker ${short(m.maker)} · agent ${short(session.account)} · tx ${short(tx)}`, "ok");
     mandate = null;
     localStorage.removeItem(MANDATE_KEY);
@@ -787,7 +788,7 @@ async function onMatch(): Promise<void> {
     if (!Number.isInteger(a) || !Number.isInteger(b)) throw new Error("pick two quote ids");
     log(`matching Q#${a} × Q#${b} on ciphertext…`);
     const tx = await runMatch(session, a, b);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`match attempt recorded — tx ${short(tx)} · nothing decrypts until BOTH makers open it`, "ok");
     armMatchCooldown();
     pickId = null;
@@ -801,7 +802,7 @@ async function onCancel(id: number): Promise<void> {
   if (!session) return;
   try {
     const tx = await cancelQuote(session, id);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`quote #${id} cancelled (the cancel is public — the terms never were)`, "ok");
     await refresh();
   } catch (e) {
@@ -836,7 +837,7 @@ async function onBatch(): Promise<void> {
   try {
     log(`batch-crossing ${ids.length} quotes (Q#${ids.join(" Q#")}) — every pair in one tx…`);
     const tx = await runBatch(session, ids);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`batch crossed — each cross-maker pair is now a sealed match; open each one as usual · tx ${short(tx)}`, "ok");
     armMatchCooldown();
     batchSel.clear();
@@ -873,7 +874,7 @@ async function onOpen(id: number): Promise<void> {
   try {
     log(`opening match #${id} — on-chain consent to decrypt (counterparty must open too)…`);
     const tx = await openMatch(session, id);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log("open requested — still sealed until the counterparty opens as well", "ok");
     await refresh();
   } catch (e) {
@@ -949,7 +950,7 @@ async function onLock(id: number): Promise<void> {
 
     log(`posting the ${Number(poolConfig.lockBond) / 1e18} tBNB bond — the pool pulls the fill in the same transaction…`);
     const tx = await lockEscrow(session, id, poolConfig.lockBond);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`escrow locked — the pool pulled the fill and holds it with the bond until release, refund or a ruling · tx ${short(tx)}`, "ok");
     await refresh();
   } catch (e) {
@@ -964,7 +965,7 @@ async function onRelease(id: number): Promise<void> {
   try {
     log(`releasing match #${id} — both sides attested, the fill moves to the counterparty…`);
     const tx = await releaseEscrow(session, id);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`released — fill to the counterparty, bond back to the locker · tx ${short(tx)}`, "ok");
     await refresh();
   } catch (e) {
@@ -979,7 +980,7 @@ async function onRefund(id: number): Promise<void> {
   try {
     log(`refunding match #${id} — the window elapsed with no payment claim, the fill returns to the locker…`);
     const tx = await refundEscrow(session, id);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`refunded — fill back to the locker, bond returned · tx ${short(tx)}`, "ok");
     await refresh();
   } catch (e) {
@@ -994,7 +995,7 @@ async function onDispute(id: number): Promise<void> {
   try {
     log(`disputing match #${id} — the settlement window freezes; only the arbiter can end this now…`);
     const tx = await disputeEscrow(session, id);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`disputed — timeout frozen, arbiter must rule · tx ${short(tx)}`, "ok");
     await refresh();
   } catch (e) {
@@ -1010,7 +1011,7 @@ async function onArbitrate(id: number, release: boolean): Promise<void> {
   try {
     log(`ruling on match #${id} — ${what}…`);
     const tx = await arbitrateEscrow(session, id, release);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`ruled — ${what} · tx ${short(tx)}`, "ok");
     await refresh();
   } catch (e) {
@@ -1025,7 +1026,7 @@ async function onVoid(id: number): Promise<void> {
   try {
     log(`voiding match #${id} — no fill moves; the bond is slashed to the counterparty…`);
     const tx = await voidEscrowTx(session, id);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`voided — bond slashed to the counterparty, the slot reopens · tx ${short(tx)}`, "ok");
     await refresh();
   } catch (e) {
@@ -1045,7 +1046,7 @@ async function onConfirm(id: number): Promise<void> {
   try {
     log(`confirming the NGN leg for match #${id} — on-chain attestation (records the off-chain payment, does not enforce it)…`);
     const tx = await runConfirmSettlement(session, id);
-    await session.publicClient.waitForTransactionReceipt({ hash: tx });
+    await waitOk(session, tx);
     log(`settlement confirmed — tx ${short(tx)} · when both sides confirm, the match shows NGN PAID ✓`, "ok");
     await refresh();
   } catch (e) {

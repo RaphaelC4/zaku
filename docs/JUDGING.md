@@ -77,9 +77,10 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   script/Deploy.s.sol --broadcast --legacy --gas-price 3000000000`).
 - **Video vs live demo (stated, not papered over):** the recorded pitch
   shows the v4 direct-settle flow (shield → grant → transfer), because
-  the video is FINAL and is never re-rendered; the live demo runs the v5
-  escrow (lock → attest → release / refund / arbitrate) against a later
-  build of the same contract. Same codebase, later version — no claim in
+  the video is FINAL and is never re-rendered; the live demo runs the v6
+  escrow (atomic pull-lock → attest → release / refund / arbitrate)
+  against a later build of the same contract. Same codebase, later
+  version — no claim in
   the video depends on the escrow. The 2026-12-22 UI pass (hero story
   cards, live deployment status strip, step 4 renamed TAPE & ESCROW,
   settle button → LOCK IN ESCROW) changed presentation copy only — every
@@ -105,6 +106,27 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   to the locker. Zero console errors in the final flow; the transient RPC
   drops during the run were network-side (connection closed / timed out)
   and the app recovered on retry.
+- **Full v6 escrow E2E through the real UI, two wallets, live chain (2026-12-22, v6):**
+  seal BUY 6 @ 1,610 (A, tx `0xcf3be0…c737aa`) + seal SELL 6 @ 1,590
+  (B, tx `0x6d8b61…620f28`) → match on ciphertext (tx `0x1bcb28…d79bfc`)
+  → both makers open by consent → both reveal `FILLED @ 1,600.00 ·
+  6.00 USDT` (midpoint; size = min of the two) → seller **LOCK IN
+  ESCROW**: shield (mint + approve + wrap) → one-time `setOperator` →
+  `lockSettlement` **pulls the fill atomically and posts the bond in one
+  tx** (tx `0xb3d91e…3d1213` — no separate transfer step, no manual ACL
+  grant; the pull's returned handle becomes the escrow receipt) → both
+  `confirmSettlement` (B tx `0x95dc76…a3f988`, A tx `0x0ea097…1ca006`) →
+  A calls `releaseSettlement` (tx `0x2b1ad7…bce590`) → chip
+  `released · fill moved`. Read back from chain: `escrows(0)` state 3
+  (Released), locker = the seller, bond = 0.0005 tBNB, **non-zero
+  receipt** `0xdcb8d63d…0500` (the handle the atomic pull actually
+  moved), `activeEscrow` back to 0; the seller's balance shows only gas
+  spent, so the bond round-tripped. Zero console errors in both tabs
+  throughout. The run also caught a real demo bug: A's first
+  `confirmSettlement` tx reverted on-chain while the UI narrated it as
+  success (viem resolves reverted receipts) — every tx wait now checks
+  `receipt.status` and fails loudly instead, and A's re-send was
+  verified on-chain (`settlementConfirmed` = true) before release.
 
 ## User experience
 

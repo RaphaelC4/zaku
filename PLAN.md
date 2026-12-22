@@ -250,6 +250,25 @@ cite in "mainnet readiness", do not deploy to it.
 
 Done so far (all before the Dec 24 window):
 
+- **V6 DEPLOYED + LIVE TWO-WALLET E2E (2026-12-22):** v6 live on chain
+  97 at `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04` (supersedes v5
+  `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5`; deploy gas 3,284,717,
+  `--legacy --gas-price 3000000000`); Vercel production env + bundle
+  updated and verified serving the new address. Full E2E through the
+  real UI with the test-harness wallets (real txs, chain 97): seal BUY
+  6 @ 1,610 (A) + seal SELL 6 @ 1,590 (B) → match on ciphertext → both
+  open by consent → both reveal `FILLED @ 1,600.00 · 6.00 USDT`
+  (midpoint, size = min) → seller shield → one-time `setOperator` →
+  `lockSettlement` **pulls the fill atomically + posts the bond in ONE
+  tx** (`0xb3d91e…3d1213`) → both `confirmSettlement` → release
+  (`0x2b1ad7…bce590`) → readback: `escrows(0)` state 3 (Released),
+  non-zero receipt `0xdcb8d63d…0500`, `activeEscrow` 0, bond
+  round-tripped to the locker, zero console errors in both tabs. The
+  run caught a real demo bug: A's first `confirmSettlement` reverted
+  on-chain while the UI narrated success (viem resolves reverted
+  receipts) — every tx wait now checks `receipt.status` (`waitOk`
+  helper) and fails loudly; A's re-send was verified on-chain before
+  release.
 - **V6 AUDIT REMEDIATION (2026-12-22):** external audit of the v5
   escrow (five findings, each first REPRODUCED as an exploit test against
   the old code, then closed): (1+2) `lockSettlement` now **pulls** the
