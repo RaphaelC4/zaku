@@ -76,7 +76,11 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   the video is FINAL and is never re-rendered; the live demo runs the v5
   escrow (lock → attest → release / refund / arbitrate) against a later
   build of the same contract. Same codebase, later version — no claim in
-  the video depends on the escrow.
+  the video depends on the escrow. The 2026-12-22 UI pass (hero story
+  cards, live deployment status strip, step 4 renamed TAPE & ESCROW,
+  settle button → LOCK IN ESCROW) changed presentation copy only — every
+  flow the video shows (seal → match → both open → reveal → observer) is
+  unchanged and still runs live.
 - Web demo: connect → seal → match → open (both makers) → reveal →
   observer view, `npm run build` green, loads with zero console errors.
 - **Full browser E2E through the real UI, two wallets, live chain (2026-12-18):**
@@ -178,7 +182,7 @@ that cap — a full batch stays inside one transaction's FHE budget.
 | NGN leg is off-chain — no settlement record on-chain | **[SHIPPED v5]** both legs now have a home: `confirmSettlement` records the off-chain payment (mutual, `SettlementCompleted`), and `lockSettlement` holds the confidential fill so it can only move on `releaseSettlement` (both attestations), a timeout `refundSettlement`, or a binary arbiter ruling. 15 tests + demo | The contract still cannot see bank transfers — the escrow enforces the CRYPTO side only; lock attribution is arbiter-verified against the token's public `ConfidentialTransfer` event because the wrapper has no pull API, and the arbiter is a trusted role (THREAT-MODEL §6) | Longer settle window + dispute-side bonds, and per-match attributable receipts if a wrapper with pull/permit ships — roadmap |
 | Test settlement asset is `cUSDCMock`, not real money | **by rule** — testnet-only hackathon, no real funds permitted | Real USDC behind the same wrapper is one address swap | Mainnet deploy uses real USDC — roadmap 4 |
 | No audit, no mainnet deployment | **by rule** — testnet-only submission | `ZamaBscConfig` already resolves chainId 56; code deploys unchanged | Audit + mainnet numbers before real value — roadmap 4 |
-| Desk validation not done | **[NEXT]** — no interview is claimed anywhere (README "Validation status" says ⏳ honestly) | We refuse to fabricate market validation | Run the live demo with real Nigerian desks, record what they say — roadmap 3 |
+| Desk validation not done | **not done, not claimed** — no interview is claimed anywhere (README "Validation status" says ⏳ honestly); this submission ships without one | We refuse to fabricate market validation | Roadmap 3 (post-hackathon): run the live demo with real Nigerian desks, record what they say |
 | Bilateral/batch matching, not an order book | **deliberate** — a dark pool matches counterparties; a book would be a different product | `batchCross` already crosses every maker pair in one tx without publishing a book | RFQ desk UX; price-priority only if desks ask — roadmap 5 |
 | Metadata public (addresses, existence, timing, gas) | **accepted residual** — full leak inventory in THREAT-MODEL §5.1 | Terms, prices and sizes stay sealed; full metadata privacy needs private ordering, out of scope | Private relay research post-hackathon |
 
