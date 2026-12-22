@@ -71,8 +71,8 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   (shortfall and never-held locks: both lock with a zero receipt and
   resolve through the normal window without the arbiter — observed
   live, not assumed).
-- Deploy **live on chain 97**: `ZakuPool` = `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5`
-  (v5 settlement escrow + arbiter; supersedes v4 `0xf819…`, v3 `0x0bFf…`,
+- Deploy **live on chain 97**: `ZakuPool` = `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04`
+  (v6 audit remediation; supersedes v5 `0x47C5…`, v4 `0xf819…`, v3 `0x0bFf…`,
   v2 `0xBa01…` and v1 `0xd8C66…`, which stay on-chain). (`forge script
   script/Deploy.s.sol --broadcast --legacy --gas-price 3000000000`).
 - **Video vs live demo (stated, not papered over):** the recorded pitch
@@ -150,7 +150,8 @@ Real deploy receipts (BSC testnet, chain 97):
 
 | Version | Deploy gas | What shipped |
 |---|---|---|
-| v5 (current) | 3,186,176 | settlement escrow + arbiter |
+| v6 (current) | 3,284,717 | audit remediation: atomic pull-lock + per-match receipt, `MAX_PRICE` clamp, cross-match fill cap |
+| v5 | 3,186,176 | settlement escrow + arbiter |
 | v4 | 2,370,274 | settlement attestation + 15s match rate limit |
 | v3 | 2,135,181 | batch crossing |
 | v2 | 1,777,341 | consent-to-open |
@@ -158,24 +159,28 @@ Real deploy receipts (BSC testnet, chain 97):
 
 Per operation — `forge test --gas-report` on the local Fhevm test
 stack (same bytecode, local deployment; cheap-min values are revert
-paths, medians are the successful path):
+paths, medians are the successful path; re-measured against v6,
+2026-12-22):
 
 | Operation | Median gas | Max gas |
 |---|---|---|
-| `submitQuote` (seal a quote) | 337,720 | 354,832 |
-| `matchQuotes` (match on ciphertext) | 673,935 | 673,935 |
-| `batchCross` (up to 6 quotes) | 716,525 | 7,242,471 (MAX_BATCH worst case) |
-| `reveal` (consent to open) | 61,073 | 568,691 (second consent grants + consumes) |
-| `confirmSettlement` (v4 attestation) | 41,712 | 67,393 |
-| `lockSettlement` (v5: hold fill + bond) | 130,097 | 130,109 |
-| `releaseSettlement` (v5: fill to counterparty) | 365,179 | 435,606 |
-| `arbitrate` (v5: arbiter ruling) | 266,305 | 432,296 |
+| `submitQuote` (seal a quote) | 419,596 | 436,772 |
+| `matchQuotes` (match on ciphertext) | 673,898 | 673,898 |
+| `batchCross` (up to 6 quotes) | 1,898,476 | 7,241,829 (MAX_BATCH worst case) |
+| `reveal` (consent to open) | 61,073 | 765,322 (second consent grants + v6 cap + consumes) |
+| `confirmSettlement` (v4 attestation) | 65,992 | 67,339 |
+| `lockSettlement` (v6: atomic pull + bond) | 684,186 | 757,792 |
+| `releaseSettlement` (v6: receipt to counterparty) | 537,133 | 559,537 |
+| `arbitrate` (arbiter ruling) | 466,626 | 556,138 |
 | `cancelQuote` | 28,052 | 30,188 |
 
-The escrow's expensive paths (`release`/`refund`/`arbitrate`) all pay
-for the same work — one ciphertext transfer through the wrapper plus the
-bond transfer — so they land in the same 270k–440k band; `lockSettlement`
-is cheaper because it only records state and takes the bond.
+Since v6 the expensive path is `lockSettlement` itself: the atomic
+pull runs a full wrapper `_update` (two encrypted balance writes plus
+ACL grants on the transferred handle) on top of the escrow state and
+the bond. Release, refund and arbitrate all pay for one ciphertext
+transfer through the wrapper plus the bond transfer (median ~470k–540k);
+`reveal`'s first call stays cheap (~61k) while the second carries the
+grants, the fill cap and the remaining consumption.
 
 **HCU:** the local stack caps 20M HCU per transaction; the
 MAX_BATCH worst-case test (10.03M gas, 15 pairs) is sized against
@@ -219,8 +224,8 @@ including recording the wrapper's saturating shortfall behavior as
 
 | Item | Status |
 |---|---|
-| BSC testnet deployment | [DONE] `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5` on chain 97 (v5 settlement escrow + arbiter) |
-| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v5 address, full 2-wallet E2E incl. escrow lock → attest → release |
+| BSC testnet deployment | [DONE] `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04` on chain 97 (v6 audit remediation: atomic pull-lock escrow; supersedes v5 `0x47C5…`) |
+| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v6 address, full 2-wallet E2E incl. atomic escrow lock → attest → release |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
 | 3-min video pitch | [DONE] 2:25, burned-in subtitles — https://youtu.be/OXxEGwESmAQ (uploaded 2026-12-18) |

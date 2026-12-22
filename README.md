@@ -172,16 +172,19 @@ The **60s window is a demo value** so the refund path is watchable live;
 a production deployment would use 48–72h. `ZamaBscConfig` still resolves
 the FHEVM stack from `block.chainid` in the base constructor.
 
-**Deployed 2026-12-21 (v5, settlement escrow + arbiter):**
-`ZakuPool` = `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5` (BSC testnet,
-chain 97) — everything from v4 plus: the crypto side of a match can be
-**locked in the pool** (`lockSettlement`, `LOCK_BOND = 0.0005 tBNB`) and
-only moves again on a release (both `confirmSettlement` attestations),
-a timeout refund, or an **arbiter ruling** (`arbitrate`, binary),
-with `disputeSettlement` freezing the timeout and `voidEscrow` slashing
-a fake lock's bond to the counterparty.
+**Deployed 2026-12-22 (v6, audit remediation — atomic pull-lock):**
+`ZakuPool` = `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04` (BSC testnet,
+chain 97) — everything from v5 plus: `lockSettlement` now **pulls the
+fill atomically** (`setOperator` once, then `confidentialTransferFrom`
+in the same tx as the bond) and stores the pull's returned handle as
+the per-match escrow receipt, which release/refund spend — a fake lock
+moves nothing and resolves through the normal window; the price is
+clamped at submit (`MAX_PRICE`), and a match's fill is capped to both
+quotes' current remaining at open. Deploy gas 3,284,717
+(`--legacy --gas-price 3000000000`).
 
-v4 `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` (settlement attestation
+v5 `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5` (settlement escrow +
+arbiter), v4 `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` (settlement attestation
 + 15s match rate limit), v3 `0x0bFf9A0B185a96B0d73cF6e5cd6f28997A52f195`
 (batch crossing), v2 `0xBa01364AF1547e82c9e5db6AE12ea087ebaC6D36` and v1
 `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` remain on-chain,
