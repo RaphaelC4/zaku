@@ -373,8 +373,12 @@ contract ZakuBatchTest is TestFhevm {
         assertFalse(ok, "one consent is not enough");
 
         // second maker completes the open → the pair sees the fill
+        // (re-read: v6 rotates matched/fillSize at the second reveal —
+        // the cross-match cap replaces them before the grants; the
+        // pre-open handles checked above stay sealed forever)
         vm.prank(bob);
         pool.reveal(0);
+        (,, matched,, fillSize) = pool.getMatch(0);
         assertTrue(decrypt(matched, address(pool), alicePk), "open after both");
         assertEq(decrypt(fillSize, address(pool), alicePk), 60, "fill visible to the pair");
         assertEq(decrypt(fillSize, address(pool), bobPk), 60, "same fill for bob");

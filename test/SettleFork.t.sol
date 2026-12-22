@@ -22,6 +22,11 @@ interface IConfidentialWrapper {
     // word is a full FHE handle (0xfecd3b83…610500), which fails solc's
     // `word <= 1` bool check. Empirically confirmed on the live stack.
     function confidentialTransfer(address to, euint64 encryptedAmount) external returns (euint64);
+    // v6 pull: the operator model + pull the pool's lockSettlement uses.
+    // `transferred` is what actually moved (0 on shortfall — saturating).
+    function confidentialTransferFrom(address from, address to, euint64 encryptedAmount) external returns (euint64);
+    function setOperator(address operator, uint48 until) external;
+    function isOperator(address holder, address spender) external view returns (bool);
     function confidentialBalanceOf(address owner) external view returns (euint64);
     function confidentialTotalSupply() external view returns (euint64);
 }
@@ -31,11 +36,13 @@ interface IACL {
     function isAllowed(bytes32 handle, address account) external view returns (bool);
 }
 
-/// @notice v5 settlement gate: after both makers open a match, the seller
-///         moves the EXACT fill-size ciphertext into the ZakuPool escrow
-///         through cUSDCMock, posts the lock bond, and the fill only moves
-///         again on a release, refund or arbiter ruling. No plaintext amount
-///         ever appears in any transaction.
+/// @notice v6 settlement gate: after both makers open a match, the seller
+///         approves the pool as token operator and `lockSettlement` PULLS
+///         the EXACT fill-size ciphertext into the escrow in the same
+///         transaction (atomic — no separate transfer step to front-run),
+///         posting the lock bond. The fill only moves again on a release,
+///         refund or arbiter ruling. No plaintext amount ever appears in
+///         any transaction.
 ///
 ///         Replayed against the real deployed wrapper, ACL and cUSDC on BSC
 ///         testnet — the local mock stack cannot answer these questions.
@@ -99,7 +106,8 @@ contract SettleForkTest is TestFhevm {
         uint256 sellId = _submit(seller, false, 90, 6);
         pool.matchQuotes(buyId, sellId);
         // consent-to-open: both makers reveal — only then is fillSize
-        // granted to them (and the seller can re-grant it for settlement)
+        // granted to them (and the pool re-grants it to the token
+        // itself, inside the pull)
         vm.prank(buyer);
         pool.reveal(0);
         vm.prank(seller);
@@ -107,12 +115,33 @@ contract SettleForkTest is TestFhevm {
         (,,,, fillSize) = pool.getMatch(0);
     }
 
-    /// @notice v5 on the LIVE Zama stack: the seller shields, the match is
-    ///         opened, the fill ciphertext is moved to the pool, the lock
-    ///         bond is posted, both makers attest the NGN leg, and a
-    ///         STRANGER releases. End state: buyer holds the fill, seller is
-    ///         down exactly the fill, the pool holds neither the ciphertext
-    ///         nor the bond.
+    /// @dev The v6 lock on the LIVE stack: the seller approves the pool
+    ///      as token operator (once — gated on isOperator), then
+    ///      `lockSettlement` pulls the fill and posts the bond in the
+    ///      same transaction. No manual ACL grant, no push transfer:
+    ///      the pool re-grants the fill handle to the token and stores
+    ///      the returned handle as the escrow receipt.
+    ///
+    ///      The bond is read into a local first — `pool.LOCK_BOND()`
+    ///      inline would be an external call, and it would eat the
+    ///      prank above it.
+    function _lockPull(uint256 matchId) internal {
+        uint256 bond = pool.LOCK_BOND();
+        vm.deal(seller, 1 ether);
+        vm.startPrank(seller);
+        if (!IConfidentialWrapper(CUSDC).isOperator(seller, address(pool))) {
+            IConfidentialWrapper(CUSDC).setOperator(address(pool), type(uint48).max);
+        }
+        pool.lockSettlement{value: bond}(matchId);
+        vm.stopPrank();
+    }
+
+    /// @notice v6 on the LIVE Zama stack: the seller shields, the match is
+    ///         opened, `lockSettlement` PULLS the fill into the escrow in
+    ///         the same transaction as the bond, both makers attest the
+    ///         NGN leg, and a STRANGER releases. End state: buyer holds
+    ///         the fill, seller is down exactly the fill, the pool holds
+    ///         neither the ciphertext nor the bond.
     ///
     ///         This is the answer to the question the v4 test asked with a
     ///         direct transfer: can the pool hold the same ciphertext the
@@ -126,29 +155,17 @@ contract SettleForkTest is TestFhevm {
         euint64 sellerBefore = IConfidentialWrapper(CUSDC).confidentialBalanceOf(seller);
         assertEq(decrypt(sellerBefore, CUSDC, sellerPk), 100, "seller shielded 100");
 
-        // The wrapper computes on fillSize, so it needs its own ACL grant.
-        // The ACL lets any address already on the handle re-grant it, and
-        // reveal() granted the seller — so the seller authorizes the
-        // settlement token, one line. Persistent and visible (Allowed event):
-        // it reveals that handle H is spendable by the token, not what H is.
+        // Pre-lock: nobody has granted the token on the fill yet — v6
+        // dropped the manual ACL grant entirely; lockSettlement does it.
         bytes32 fillHandle = euint64.unwrap(fillSize);
         assertFalse(IACL(ACL).isAllowed(fillHandle, CUSDC), "token not allowed yet");
-        vm.prank(seller);
-        IACL(ACL).allow(fillHandle, CUSDC);
-        assertTrue(IACL(ACL).isAllowed(fillHandle, CUSDC), "token allowed after grant");
 
-        // Step 1 of the two-step lock: the token has no pull API, so the
-        // seller pushes the ciphertext to the pool in their own tx.
-        vm.deal(seller, 1 ether);
-        vm.prank(seller);
-        IConfidentialWrapper(CUSDC).confidentialTransfer(address(pool), fillSize);
-
-        // Step 2: post the bond and open the escrow window. The bond is read
-        // into a local first — `pool.LOCK_BOND()` inline would be an
-        // external call, and it would eat the prank above it.
         uint256 bond = pool.LOCK_BOND();
-        vm.prank(seller);
-        pool.lockSettlement{value: bond}(0);
+        _lockPull(0);
+
+        // the pool re-granted the fill handle to the token INSIDE the
+        // pull — visible as a persistent Allowed on the live ACL
+        assertTrue(IACL(ACL).isAllowed(fillHandle, CUSDC), "pool granted the token inside the pull");
         assertEq(address(pool).balance, bond, "bond held by the pool");
         assertEq(pool.activeEscrow(), 1, "serial slot taken (matchId + 1)");
 
@@ -181,20 +198,10 @@ contract SettleForkTest is TestFhevm {
         _setup();
         _shield(seller, 100);
 
-        euint64 fillSize = _matchAndGetFillSize();
+        _matchAndGetFillSize();
 
-        vm.prank(seller);
-        IACL(ACL).allow(euint64.unwrap(fillSize), CUSDC);
-
-        vm.deal(seller, 1 ether);
-        vm.prank(seller);
-        IConfidentialWrapper(CUSDC).confidentialTransfer(address(pool), fillSize);
-
-        // bond read into a local first: `pool.LOCK_BOND()` inline would eat
-        // the prank above it (it is an external call of its own)
-        uint256 bond = pool.LOCK_BOND();
-        vm.prank(seller);
-        pool.lockSettlement{value: bond}(0);
+        // v6: one action — approve (gated) + atomic pull + bond
+        _lockPull(0);
 
         // the NGN payer claims they paid — from here the locker cannot take
         // the fill back, even after the window elapses
@@ -230,5 +237,123 @@ contract SettleForkTest is TestFhevm {
         vm.prank(charlie);
         vm.expectRevert();
         IConfidentialWrapper(CUSDC).confidentialTransfer(charlie, fillSize);
+    }
+
+    /// @notice The audit's two escrow attacks replayed against the REAL
+    ///         wrapper (the one deliberate fork run that pins down v6's
+    ///         live semantics before redeploy): a locker who cannot cover
+    ///         the fill, and a locker who has never held the token. The
+    ///         wrapper must either reject the pull outright or saturate
+    ///         it to a zero receipt — it must NEVER move someone else's
+    ///         tokens, mint value, or leave the serial slot frozen. Both
+    ///         outcomes are safe; this test records which one BSC
+    ///         testnet actually implements (console.log), so THREAT-MODEL
+    ///         6.2 can state it as observed, not assumed.
+    function test_auditFakeLockCannotStealOrFreezeOnLiveStack() public {
+        _setup();
+
+        // --- scenario 1: locker holds SOME tokens (1) but not the fill (6)
+        (address atkA, uint256 atkAPk) = makeAddrAndKey("atkA");
+        (address atkB, uint256 atkBPk) = makeAddrAndKey("atkB");
+        vm.deal(atkA, 1 ether);
+        _shield(atkA, 1); // enough to prove saturation, not the fill
+
+        uint256 buyId = _submit(atkA, true, 100, 6);
+        uint256 sellId = _submit(atkB, false, 90, 6);
+        pool.matchQuotes(buyId, sellId);
+        vm.prank(atkA);
+        pool.reveal(0);
+        vm.prank(atkB);
+        pool.reveal(0);
+
+        uint256 bond = pool.LOCK_BOND();
+        vm.startPrank(atkA);
+        IConfidentialWrapper(CUSDC).setOperator(address(pool), type(uint48).max);
+        bool locked;
+        try pool.lockSettlement{value: bond}(0) {
+            locked = true;
+        } catch {
+            locked = false;
+        }
+        vm.stopPrank();
+        console.log("shortfall lock (1 USDC vs 6 fill) locked:", locked);
+
+        if (locked) {
+            // zero receipt: both attest, release resolves with nothing moving
+            vm.prank(atkA);
+            pool.confirmSettlement(0);
+            vm.prank(atkB);
+            pool.confirmSettlement(0);
+            vm.prank(atkA);
+            pool.releaseSettlement(0);
+
+            (,,, ZakuPool.EscrowState st0,) = pool.escrows(0);
+            assertEq(uint8(st0), uint8(ZakuPool.EscrowState.Released), "resolved without the arbiter");
+            assertEq(pool.activeEscrow(), 0, "slot freed - the pool cannot be frozen");
+            assertEq(
+                decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(atkB), CUSDC, atkBPk),
+                0,
+                "attacker received nothing"
+            );
+        } else {
+            // the wrapper rejected the pull outright: nothing was locked
+            (,,, ZakuPool.EscrowState st0,) = pool.escrows(0);
+            assertEq(uint8(st0), uint8(ZakuPool.EscrowState.None), "no escrow exists");
+            assertEq(pool.activeEscrow(), 0, "no slot was taken");
+        }
+        // in BOTH outcomes: no mint, and the bond came home
+        assertEq(
+            decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(atkA), CUSDC, atkAPk), 1, "locker kept their 1"
+        );
+        assertEq(address(pool).balance, 0, "bond round-tripped");
+
+        // --- scenario 2: a locker who has NEVER held the token ----------
+        vm.warp(block.timestamp + pool.MATCH_COOLDOWN() + 1);
+        (address atkC,) = makeAddrAndKey("atkC");
+        (address atkD, uint256 atkDPk) = makeAddrAndKey("atkD");
+        vm.deal(atkC, 1 ether);
+
+        buyId = _submit(atkC, true, 100, 6);
+        sellId = _submit(atkD, false, 90, 6);
+        pool.matchQuotes(buyId, sellId);
+        vm.prank(atkC);
+        pool.reveal(1);
+        vm.prank(atkD);
+        pool.reveal(1);
+
+        vm.startPrank(atkC);
+        IConfidentialWrapper(CUSDC).setOperator(address(pool), type(uint48).max);
+        bool locked2;
+        try pool.lockSettlement{value: bond}(1) {
+            locked2 = true;
+        } catch {
+            locked2 = false;
+        }
+        vm.stopPrank();
+        console.log("never-held lock locked:", locked2);
+
+        if (locked2) {
+            vm.prank(atkC);
+            pool.confirmSettlement(1);
+            vm.prank(atkD);
+            pool.confirmSettlement(1);
+            vm.prank(atkC);
+            pool.releaseSettlement(1);
+
+            (,,, ZakuPool.EscrowState st1,) = pool.escrows(1);
+            assertEq(uint8(st1), uint8(ZakuPool.EscrowState.Released), "resolved without the arbiter");
+            assertEq(pool.activeEscrow(), 0, "slot freed");
+            assertEq(
+                decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(atkD), CUSDC, atkDPk),
+                0,
+                "release minted nothing"
+            );
+        } else {
+            (,,, ZakuPool.EscrowState st1,) = pool.escrows(1);
+            assertEq(uint8(st1), uint8(ZakuPool.EscrowState.None), "no escrow exists");
+            assertEq(pool.activeEscrow(), 0, "no slot was taken");
+        }
+        assertEq(atkC.balance, 1 ether, "bond round-tripped");
+        assertEq(address(pool).balance, 0, "pool holds nothing");
     }
 }

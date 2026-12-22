@@ -7,16 +7,12 @@ import {ebool, euint64, externalEbool, externalEuint64} from "@fhevm/solidity/li
 import {ZakuPool} from "../src/ZakuPool.sol";
 import {ConfidentialTokenMock} from "./mocks/ConfidentialTokenMock.sol";
 
-/// @dev The FHE ACL contract — the same call a trader's wallet makes when
-///      it authorises the settlement token on a fill handle.
-interface IACL {
-    function allow(bytes32 handle, address account) external;
-}
-
-/// @notice v5 settlement escrow: the crypto side of a trade is HELD by the
-///         pool until both makers attest, the window expires, or the arbiter
-///         rules. Local unit suite — the same flows are replayed against the
-///         live Zama cUSDC stack in test/SettleFork.t.sol.
+/// @notice v6 settlement escrow: at lock time the pool PULLS the fill
+///         from the locker in the same transaction (atomic, receipt-
+///         attributed) and holds it until both makers attest, the window
+///         expires, or the arbiter rules. Local unit suite — the same
+///         flows are replayed against the live Zama cUSDC stack in
+///         test/SettleFork.t.sol.
 ///
 ///         Roles here: `seller` locks the fill (they hold the crypto),
 ///         `buyer` is the counterparty, `charlie` is a stranger proving the
@@ -100,25 +96,17 @@ contract ZakuEscrowTest is TestFhevm {
         return 1;
     }
 
-    /// @dev The two-step lock exactly as the demo does it: the seller
-    ///      authorises the token on the fill handle, moves the ciphertext to
-    ///      the pool, THEN posts the bond. (The token has no pull API, so
-    ///      these cannot be one transaction.)
-    ///
-    ///      The ACL grant is sent by the SELLER's address, not by this test
-    ///      contract — the ACL only lets an address re-grant a handle it is
-    ///      itself allowed to use, and after reveal() that is the pair (plus
-    ///      the pool). A test contract calling `FHE.allow` directly would
-    ///      also need its own coprocessor config; going through the ACL
-    ///      contract mirrors what the seller's wallet actually sends.
+    /// @dev The v6 lock exactly as the demo does it: the seller approves
+    ///      the pool as token operator (once — gated on isOperator, so
+    ///      repeat locks skip it), then `lockSettlement` PULLS the fill
+    ///      and posts the bond in the same transaction. No separate
+    ///      transfer step, no ACL grant: attribution is the pull's own
+    ///      returned handle (the escrow receipt).
     function _lock(uint256 matchId) internal {
-        (,,,, euint64 fillSize) = pool.getMatch(matchId);
-        bytes32 handle = euint64.unwrap(fillSize);
-        address acl = getCoprocessorConfig(address(pool)).ACLAddress;
-
         vm.startPrank(seller);
-        IACL(acl).allow(handle, address(token));
-        token.confidentialTransfer(address(pool), fillSize);
+        if (!token.isOperator(seller, address(pool))) {
+            token.setOperator(address(pool), uint48(type(uint48).max));
+        }
         pool.lockSettlement{value: bond}(matchId);
         vm.stopPrank();
     }
@@ -132,7 +120,7 @@ contract ZakuEscrowTest is TestFhevm {
     }
 
     function _state(uint256 matchId) internal view returns (ZakuPool.EscrowState s) {
-        (,,, s) = pool.escrows(matchId);
+        (,,, s,) = pool.escrows(matchId);
     }
 
     // --- release ------------------------------------------------------------
@@ -175,6 +163,21 @@ contract ZakuEscrowTest is TestFhevm {
         vm.prank(charlie);
         pool.releaseSettlement(0);
         assertEq(_buyerBal(), 6, "both attestations open the release");
+    }
+
+    function test_lockPullStoresReadableReceipt() public {
+        _trade();
+        _lock(0);
+
+        // v6: the pull's returned handle IS the escrow receipt, and BOTH
+        // makers can read it — the buyer checks it against the fill
+        // before paying fiat, and disputes if it came up short.
+        (,,,, euint64 receipt) = pool.escrows(0);
+        assertEq(decrypt(receipt, address(token), buyerPk), 6, "buyer reads receipt");
+        assertEq(decrypt(receipt, address(token), sellerPk), 6, "seller reads receipt");
+        // the fill left the seller's balance in the SAME transaction as
+        // the bond — there is no in-flight window to front-run.
+        assertEq(_sellerBal(), 94, "pulled atomically with the lock");
     }
 
     // --- lock guards --------------------------------------------------------
@@ -324,8 +327,10 @@ contract ZakuEscrowTest is TestFhevm {
 
         uint256 buyerEthBefore = buyer.balance;
 
-        // the arbiter finds the lock never held a real receipt: bond to the
-        // counterparty, no fill moves, slot reopens
+        // v6: even a lock that DID pull a real receipt can be voided by
+        // the arbiter (the trusted-role mistake stated in THREAT-MODEL
+        // 6.2): bond to the counterparty, the fill does NOT move (it
+        // stays in the pool), slot reopens
         vm.expectEmit(true, false, false, true);
         emit ZakuPool.SettlementVoided(0, buyer);
         pool.voidEscrow(0);

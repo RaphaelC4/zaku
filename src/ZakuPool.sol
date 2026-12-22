@@ -6,12 +6,17 @@ import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
 /// @dev Minimal view of the confidential settlement token (the Zama cUSDC
 ///      wrapper on BSC testnet). The pool only ever MOVES ciphertext — it
-///      never reads or writes a plaintext amount. The wrapper is a
-///      deployed protocol contract with push-style transfers only (no
-///      approve/pull), which is why the escrow lock is two-step and
-///      arbiter-verified (see docs/THREAT-MODEL.md §6).
+///      never reads or writes a plaintext amount. The wrapper implements
+///      ERC-7984: `setOperator` + `confidentialTransferFrom` let the pool
+///      PULL the fill inside `lockSettlement`, which is what makes the
+///      lock atomic and its receipt attributable (v6 — docs/THREAT-MODEL.md
+///      §6). Note the wrapper's transfer saturates to a no-op on
+///      insufficient balance (it returns what actually moved, never
+///      reverts) — hence the receipt handle stored by the escrow.
 interface IConfidentialToken {
     function confidentialTransfer(address to, euint64 encryptedAmount) external returns (euint64);
+
+    function confidentialTransferFrom(address from, address to, euint64 encryptedAmount) external returns (euint64);
 }
 
 /// @title ZakuPool — dark pool with sealed quotes (BSC testnet).
@@ -99,27 +104,29 @@ contract ZakuPool is ZamaBscConfig {
     uint256 public constant MATCH_COOLDOWN = 15;
     mapping(address => uint256) public lastMatchAt;
 
-    // --- settlement escrow + arbiter (v5 — THREAT-MODEL §6) ---------------
+    // --- settlement escrow + arbiter (v6 — THREAT-MODEL §6) ---------------
     //
     //      The NGN leg is off-chain and unverifiable on any chain; what the
     //      chain CAN do is hold the crypto side so neither party can take it
-    //      alone. Flow: the seller shields fillSize, re-grants the handle to
-    //      the token, moves the ciphertext to this contract (token has no
-    //      pull API — two-step lock), then calls lockSettlement with a bond.
-    //      Release requires BOTH v4 attestations or an arbiter ruling; the
-    //      timeout refunds the locker unless the payer attested (a
-    //      money-claim freezes refund); a dispute freezes the timeout until
-    //      the arbiter rules.
+    //      alone. Flow (v6): the seller shields fillSize in their wallet and
+    //      approves this contract as token operator once (setOperator), then
+    //      calls lockSettlement with a bond — the pool PULLS the fill in the
+    //      same tx (confidentialTransferFrom) and stores the returned
+    //      handle as the escrow's receipt: exactly what actually moved, per
+    //      match. Release requires BOTH v4 attestations or an arbiter
+    //      ruling; the timeout refunds the locker unless the payer attested
+    //      (a money-claim freezes refund); a dispute freezes the timeout
+    //      until the arbiter rules.
     //
-    //      Honest limits (docs/THREAT-MODEL.md §6):
-    //      - lock attribution is verified by the ARBITER against the public
-    //        token Transfer event (handle identity), not on-chain — the
-    //        wrapper has no pull API to make it atomic;
-    //      - receipts are not attributable per match on-chain, so the
-    //        escrow slot is SERIAL (one active lock): a fake lock cannot
-    //        spend a real one's funds, and the arbiter voids it — the lock
-    //        bond slashes to the counterparty, so griefing costs money;
-    //      - the arbiter is trusted (liveness + honest ruling); rulings are
+    //      Attribution is BY CONSTRUCTION, not by role (v6 replaced the
+    //      arbiter-verified two-step lock):
+    //      - the receipt is the pull's own return value: a locker with no
+    //        balance pulls zero (the wrapper saturates instead of
+    //        reverting), and release/refund spend the RECEIPT — so a fake
+    //        lock moves nothing and can never freeze the slot;
+    //      - the escrow slot stays SERIAL (one live lock) as a
+    //        throughput/simplicity choice, not as the safety argument;
+    //      - the arbiter still rules disputes and voids; rulings are
     //        binary (whole fill one way) — a split would require decrypting
     //        the fill to the arbiter, not in this build;
     //      - dispute-side bonds are roadmap, not built.
@@ -129,7 +136,7 @@ contract ZakuPool is ZamaBscConfig {
         Disputed, // frozen for the arbiter
         Released, // fill went to the counterparty (terminal)
         Refunded, // fill went back to the locker (terminal)
-        Voided // no real lock; bond slashed to counterparty (terminal)
+        Voided // lock that pulled nothing; bond slashed to counterparty
     }
 
     struct Escrow {
@@ -137,15 +144,18 @@ contract ZakuPool is ZamaBscConfig {
         uint64 lockedAt; // window start
         uint256 bond; // tBNB held while locked
         EscrowState state;
+        euint64 receipt; // handle of what the pull actually moved (v6)
     }
 
     /// @dev matchId => escrow. The auto-getter returns the fields
-    ///      flattened (state as uint8) — the demo reads it directly.
+    ///      flattened (state as uint8, receipt as bytes32) — the demo
+    ///      reads it directly.
     mapping(uint256 => Escrow) public escrows;
 
     /// @dev Serial escrow slot: activeEscrow = matchId + 1 (0 = free).
-    ///      This is what makes non-attributive receipts safe — only one
-    ///      lock can be live, so the pool's balance belongs to it.
+    ///      Receipts are per-match since v6 (the pull stores one), so
+    ///      this is throughput/simplicity — one live lock — not the
+    ///      safety argument (which is the receipt itself).
     uint256 public activeEscrow;
 
     /// @dev Arbiter: rules disputes, voids fake locks. Trusted role —
@@ -166,6 +176,14 @@ contract ZakuPool is ZamaBscConfig {
     ///      refund or ruling-for-locker; slashed to the counterparty if
     ///      the arbiter voids a fake lock.
     uint256 public constant LOCK_BOND = 0.0005 ether;
+
+    /// @dev Encrypted price ceiling at the 1e6 price scale: 1e12 =
+    ///      1,000,000 NGN/USDT, absurd for a real quote. Clamped at
+    ///      submit with an encrypted select (v6), so buyer+seller <=
+    ///      2e12 and the midpoint sum (buyer+seller)/2 can never
+    ///      overflow euint64: FHE.add is modular, and an unclamped max
+    ///      bid wrapped a 1590 ask down to a 794 fill (audit finding 3).
+    uint64 public constant MAX_PRICE = 1e12;
 
     // --- signed mandate (agent path — see docs/THREAT-MODEL.md §7) ----------
     //
@@ -302,6 +320,15 @@ contract ZakuPool is ZamaBscConfig {
         ebool s = FHE.fromExternal(side, inputProof);
         euint64 p = FHE.fromExternal(price, inputProof);
         euint64 z = FHE.fromExternal(size, inputProof);
+
+        // v6 price clamp: bound the ENCRYPTED price at submit so the
+        // midpoint sum (buyer+seller) can never overflow euint64 —
+        // FHE.add is modular, and an unclamped max bid wrapped a 1590
+        // ask down to a 794 fill (audit finding 3). One le + one select
+        // per submission (never on the match path), and the mandate
+        // binds the raw external handle verified above — clamping the
+        // derived handle cannot affect signature checks.
+        p = FHE.select(FHE.le(p, FHE.asEuint64(MAX_PRICE)), p, FHE.asEuint64(MAX_PRICE));
 
         // Persistent contract ACL: required to read these handles in the
         // later matchQuotes transaction. The maker additionally keeps a
@@ -508,6 +535,22 @@ contract ZakuPool is ZamaBscConfig {
         address other = isA ? qb.maker : qa.maker;
         if (!revealed[matchId][other]) return;
 
+        // v6 cross-match cap: matchQuotes never touches storage
+        // remaining (consumption is saturating and happens HERE), so
+        // one quote can back several open matches. Clamp this match's
+        // fill to what BOTH quotes can still deliver right now, BEFORE
+        // any grant leaves the contract — the handle is contract-only
+        // until the allows below, so replacing it leaks nothing (audit
+        // finding 5: two matches could each claim a full size while
+        // remaining was already 0; now the first open takes what is
+        // left and the second is clamped to the rest). matched is
+        // re-derived so an exhausted quote opens as no-match, fill 0.
+        euint64 cap = FHE.select(FHE.le(qa.remaining, qb.remaining), qa.remaining, qb.remaining);
+        m.fillSize = FHE.select(FHE.le(m.fillSize, cap), m.fillSize, cap);
+        m.matched = FHE.and(m.matched, FHE.gt(m.fillSize, FHE.asEuint64(0)));
+        FHE.allowThis(m.fillSize);
+        FHE.allowThis(m.matched);
+
         // Both consented: selective disclosure to the pair. Never
         // makePubliclyDecryptable.
         FHE.allow(m.matched, qa.maker);
@@ -577,32 +620,39 @@ contract ZakuPool is ZamaBscConfig {
     //      neither party can take it alone. These six functions are the
     //      whole state machine (THREAT-MODEL §6):
     //
-    //        lock  → Locked    (fill + bond in the pool, window running)
+    //        lock  → Locked    (pool PULLS the fill; bond posted,
+    //                          window running)
     //        release → Released  (both v4 attestations, or the arbiter)
     //        refund  → Refunded  (window elapsed, nobody claims payment)
     //        dispute → Disputed  (timeout frozen, arbiter must rule)
     //        arbitrate → Released | Refunded   (arbiter only, binary)
-    //        void    → Voided    (arbiter: lock with no token receipt)
+    //        void    → Voided    (arbiter: lock that pulled nothing)
     //
     //      Terminal states never reopen; activeEscrow (the serial slot) is
     //      cleared on every terminal transition.
 
-    /// @notice Post the lock bond and record this match as the one live
-    ///         escrow. The CRYPTO side is a separate step the locker does
-    ///         first, on the token: `confidentialTransfer(pool, fillSize)`.
-    ///         The token has no pull API, so the two calls cannot be made
-    ///         atomic — attribution of the receipt is therefore checked by
-    ///         the ARBITER against the token's public `ConfidentialTransfer`
-    ///         event, not by this contract (THREAT-MODEL §6.1).
+    /// @notice Post the lock bond and PULL the fill, atomically (v6).
+    ///         The seller must have approved this contract as token
+    ///         operator (`token.setOperator(pool, until)` — the demo
+    ///         sends it once, gated on `isOperator`) and must hold the
+    ///         fill: `confidentialTransferFrom` moves it into the pool
+    ///         in THIS transaction and returns the handle of what
+    ///         actually moved, stored as `escrows[matchId].receipt`.
+    ///         There is no separate transfer step to front-run and no
+    ///         role verifying it — attribution is the pull's own return
+    ///         value (THREAT-MODEL §6.2).
     ///
     /// @dev    Guards, in order: exact bond, match exists, no escrow already
     ///         on this match (so re-locking the same match says so, instead
     ///         of masquerading as a busy slot), serial slot free, caller is
     ///         one of the two makers, and both consented to open (only then
-    ///         does the locker know the fill handle they are supposed to
-    ///         have moved). Sides are encrypted, so the contract cannot tell
-    ///         WHICH maker is the seller — the locker is whoever holds the
-    ///         crypto, which is exactly what the arbiter verifies.
+    ///         does the capped fill handle exist — the second reveal clamps
+    ///         it). Sides are encrypted, so the contract cannot tell WHICH
+    ///         maker is the seller — the locker is whoever holds the crypto
+    ///         and pulls it. The wrapper saturates instead of reverting on
+    ///         a short balance: a locker with nothing pulls a zero receipt,
+    ///         which release/refund then spend harmlessly (moves nothing,
+    ///         never blocks the slot).
     function lockSettlement(uint256 matchId) external payable {
         if (msg.value != LOCK_BOND) revert WrongBond();
         if (matchId >= _matches.length) revert InvalidMatch();
@@ -613,8 +663,29 @@ contract ZakuPool is ZamaBscConfig {
         if (msg.sender != makerA && msg.sender != makerB) revert NotMaker();
         if (!revealed[matchId][makerA] || !revealed[matchId][makerB]) revert NotOpened();
 
-        escrows[matchId] =
-            Escrow({locker: msg.sender, lockedAt: uint64(block.timestamp), bond: msg.value, state: EscrowState.Locked});
+        // The pull: the pool must be allowed on the fill handle
+        // (allowThis at match time; re-granted to the token here) and
+        // be the locker's operator. The returned handle IS the
+        // receipt — the wrapper saturates to 0 on a short balance, so
+        // this never reverts for lack of funds and never records more
+        // than actually moved.
+        euint64 fillSize = _matches[matchId].fillSize;
+        FHE.allow(fillSize, TOKEN);
+        euint64 receipt = IConfidentialToken(TOKEN).confidentialTransferFrom(msg.sender, address(this), fillSize);
+
+        escrows[matchId] = Escrow({
+            locker: msg.sender,
+            lockedAt: uint64(block.timestamp),
+            bond: msg.value,
+            state: EscrowState.Locked,
+            receipt: receipt
+        });
+        // Both makers can read what was actually pulled: the buyer
+        // checks it against the fill before paying fiat, and disputes
+        // if it came up short.
+        FHE.allow(receipt, makerA);
+        FHE.allow(receipt, makerB);
+
         activeEscrow = matchId + 1;
         emit SettlementLocked(matchId, msg.sender);
     }
@@ -670,14 +741,16 @@ contract ZakuPool is ZamaBscConfig {
         _resolve(matchId, !releaseToCounterparty);
     }
 
-    /// @notice Arbiter verdict that the lock never held real tokens: the
+    /// @notice Arbiter verdict that the lock pulled nothing real: the
     ///         bond is slashed to the counterparty and the slot reopens.
     ///
-    /// @dev    Moves NO fill on purpose — a fake lock has no receipt to
-    ///         move. Voiding a lock that DID receive tokens would strand
-    ///         them, so in that case the arbiter must `arbitrate` instead;
-    ///         this is a trusted-role mistake, stated plainly in
-    ///         THREAT-MODEL §6.2.
+    /// @dev    Moves NO fill on purpose. With v6 a zero-receipt lock can
+    ///         already resolve itself through release/refund (both spend
+    ///         the receipt), so this is a safety net for a lock the
+    ///         parties will not resolve — NOT the only unblock. Voiding
+    ///         a lock that DID pull tokens would strand them, so in that
+    ///         case the arbiter must `arbitrate` instead; that trusted-
+    ///         role mistake is stated plainly in THREAT-MODEL §6.2.
     function voidEscrow(uint256 matchId) external {
         if (msg.sender != ARBITER) revert NotArbiter();
         Escrow storage e = escrows[matchId];
@@ -711,24 +784,22 @@ contract ZakuPool is ZamaBscConfig {
         else emit SettlementReleased(matchId, fillTo, locker);
     }
 
-    /// @dev Move the match's fill ciphertext from this contract to `to`.
+    /// @dev Move the escrow's RECEIPT — the handle the pull returned at
+    ///      lock time, i.e. exactly what actually entered the pool for
+    ///      THIS match — from this contract to `to`.
     ///
-    ///      The amount is the FILL HANDLE itself, not a balance read: the
-    ///      pool is ACL-allowed on every fill it computes (`allowThis` at
-    ///      match time), and the pool's token balance equals exactly one
-    ///      fill (the serial slot makes that true), so spending `fillSize`
-    ///      spends the locked receipt. Reading `confidentialBalanceOf(this)`
-    ///      instead would return a handle this contract may not be allowed
-    ///      to use — a view call cannot grant ACL.
-    ///
-    ///      The re-grant to TOKEN is deliberate: the locker originally
-    ///      granted the token permission on this handle, and a locker who
-    ///      revoked it mid-flight must not be able to deadlock release.
-    ///      The pool is allowed on the handle, so it can re-grant.
+    ///      v6: never the computed fillSize and never the pool's
+    ///      aggregate balance — those were the audit's theft vector (a
+    ///      fake lock debited someone else's in-flight deposit). The
+    ///      receipt is per-match by construction: a zero receipt moves
+    ///      zero, a short receipt moves what arrived, and no escrow can
+    ///      ever spend another's funds. The wrapper granted the pool a
+    ///      persistent allow on the receipt when it arrived (`to` in
+    ///      `_update`), so the pool can re-grant to the token here.
     function _sendFill(uint256 matchId, address to) private {
-        euint64 fillSize = _matches[matchId].fillSize;
-        FHE.allow(fillSize, TOKEN);
-        IConfidentialToken(TOKEN).confidentialTransfer(to, fillSize);
+        euint64 receipt = escrows[matchId].receipt;
+        FHE.allow(receipt, TOKEN);
+        IConfidentialToken(TOKEN).confidentialTransfer(to, receipt);
     }
 
     function _returnBond(address to, uint256 amount) private {

@@ -95,7 +95,11 @@ contract ZakuPoolTest is TestFhevm {
         _open(0);
 
         // both counterparties see the same fill: midpoint (100+90)/2 = 95,
-        // size = min(10,6) = 6
+        // size = min(10,6) = 6. Re-read after open: v6 rotates the
+        // matched/fillSize handles at the second reveal (the cross-match
+        // cap replaces them before the grants), so the pre-open handles
+        // stay sealed forever — which the check above also proves.
+        (,, matched, fillPrice, fillSize) = pool.getMatch(0);
         assertTrue(decrypt(matched, address(pool), alicePk), "alice should see match");
         assertEq(decrypt(fillPrice, address(pool), alicePk), 95, "alice fill price");
         assertEq(decrypt(fillSize, address(pool), alicePk), 6, "alice fill size");
@@ -252,8 +256,11 @@ contract ZakuPoolTest is TestFhevm {
         assertFalse(ok, "still sealed after one-sided reveal");
 
         // second maker completes the open → now the pair can decrypt
+        // (re-read: v6 rotates matched at the second reveal — the
+        // cross-match cap replaces the handle before the grants)
         vm.prank(bob);
         pool.reveal(0);
+        (,, matched,,) = pool.getMatch(0);
         assertTrue(decrypt(matched, address(pool), alicePk), "open after both");
         assertTrue(decrypt(matched, address(pool), bobPk), "open for bob too");
     }
@@ -329,12 +336,13 @@ contract ZakuPoolTest is TestFhevm {
         assertEq(decrypt(remC, address(pool), charliePk), 1, "charlie keeps 1");
     }
 
-    function test_staleMatchOverclaim_saturatesNeverUnderflows() public {
-        // Two matches on one quote opened with NO reveal between: both fills
-        // compute against the same storage remaining (10), so the second
-        // match over-claims what is actually left. Consumption saturates —
-        // the quote never underflows, and the discrepancy is visible to the
-        // maker, who holds both fills (honest residual, THREAT-MODEL §5.3).
+    function test_staleMatchCappedToRemaining_neverOverClaims() public {
+        // Two matches on one quote opened with NO reveal between: both
+        // fills compute against the same storage remaining (10), so on
+        // v5 the second match over-claimed what was actually left (fill
+        // 5 vs 4 remaining — audit finding 5). v6 caps each match's
+        // fill to BOTH quotes' current remaining at the second reveal,
+        // so the stale match settles exactly what is left, never more.
         uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
         uint256 sellId = _submit(bob, false, 90, 6, 1 hours); // fill 6 @ 95
         uint256 sell2 = _submit(charlie, false, 80, 5, 1 hours); // stale fill 5 @ 90
@@ -342,23 +350,28 @@ contract ZakuPoolTest is TestFhevm {
         vm.warp(block.timestamp + pool.MATCH_COOLDOWN()); // per-caller match cooldown
         pool.matchQuotes(buyId, sell2); // both created before any reveal
 
-        _open(0); // alice 10 -> 4
-        _open(1); // stale fill 5 > 4 -> clamp consumes 0
+        _open(0); // alice 10 -> 4 (fill 6)
+        _open(1); // stale match capped to the 4 left
 
-        // the stale fill decrypts exactly as computed pre-consumption...
+        // the first match fills exactly as computed (re-read after open:
+        // v6 rotates matched/fillSize at the second reveal)
         (,, ebool m0,, euint64 fs0) = pool.getMatch(0);
         assertTrue(decrypt(m0, address(pool), alicePk), "first match crosses");
         assertEq(decrypt(fs0, address(pool), alicePk), 6, "first fill min(10,6)");
 
+        // the stale match still crosses — but its fill is capped to what
+        // BOTH sides can still deliver: min(5 stale, 4 alice left,
+        // 5 charlie left) = 4. No over-claim is possible anymore.
         (,, ebool m1,, euint64 fs1) = pool.getMatch(1);
         assertTrue(decrypt(m1, address(pool), alicePk), "stale match still crosses");
-        assertEq(decrypt(fs1, address(pool), alicePk), 5, "stale fill over-claims vs 4 left");
+        assertEq(decrypt(fs1, address(pool), alicePk), 4, "capped to what is left - no over-claim");
 
-        // ...but consumption saturates: only what was left ever moves.
+        // consumption matches the cap exactly: alice fully consumed,
+        // charlie's 5-size quote keeps 1 for a real counterparty
         (,,,,, euint64 remA) = pool.getQuote(buyId);
-        assertEq(decrypt(remA, address(pool), alicePk), 4, "clamped: 6 of 10 consumed, never below zero");
+        assertEq(decrypt(remA, address(pool), alicePk), 0, "alice fully consumed, never below zero");
         (,,,,, euint64 remC) = pool.getQuote(sell2);
-        assertEq(decrypt(remC, address(pool), charliePk), 0, "charlie fully consumed");
+        assertEq(decrypt(remC, address(pool), charliePk), 1, "charlie keeps the unmatched 1");
     }
 
     function test_failedMatch_quotesSurviveForRealCounterparty() public {

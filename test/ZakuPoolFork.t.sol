@@ -88,6 +88,12 @@ contract ZakuPoolForkTest is TestFhevm {
 
         _open(0);
 
+        // Re-read after open: v6 rotates the matched/fillSize handles at
+        // the second reveal (the cross-match cap replaces them before the
+        // grants), so the pre-open handles checked above stay sealed
+        // forever. fillPrice is not rotated, but re-read all three.
+        (,, matched, fillPrice, fillSize) = pool.getMatch(0);
+
         // both counterparties decrypt the same fill: midpoint 95, size 6
         assertTrue(decrypt(matched, address(pool), alicePk), "alice should see match");
         assertEq(decrypt(fillPrice, address(pool), alicePk), 95, "alice fill price");
