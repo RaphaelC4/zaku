@@ -41,11 +41,15 @@ maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
   `makePubliclyDecryptable` on fill data. A forced match by a stranger
   learns nothing (see [THREAT-MODEL §5.3](docs/THREAT-MODEL.md)). Third-
   party decrypt is tested (and denied).
-- **Settle**: the seller re-grants the fill handle to `cUSDCMock`
-  (one `ACL.allow`, public `Allowed` event shows the handle, never the
-  amount) and calls `confidentialTransfer(buyer, fillSize)` — no plaintext
-  amount in any transaction. Proven end-to-end on the live stack
-  (`test_settlementOnLiveStack`: buyer=6, seller=94).
+- **Settle**: the seller approves the pool as token operator once
+  (`setOperator`, gated client-side on `isOperator`), then
+  `lockSettlement{value: LOCK_BOND}` **pulls the fill into the escrow in
+  the same transaction** (`confidentialTransferFrom` — no separate
+  transfer step to front-run, no plaintext amount anywhere). The pull's
+  returned handle is the per-match escrow receipt; the fill moves again
+  only on release (both `confirmSettlement` attestations), a timeout
+  refund, or an arbiter ruling. Proven end-to-end on the live stack
+  (`test_escrowLockAndReleaseOnLiveStack`: buyer=6, seller=94).
 - **Delegate**: an agent can relay a quote the maker signed — see
   [Agent delegation](#agent-delegation-signed-mandate) below.
 
@@ -102,10 +106,11 @@ maker signs the mandate in-wallet, the agent wallet relays it via
 |---|---|
 | `src/ZakuPool.sol` | the pool: sealed quotes, ciphertext matching, selective fill reveal, settlement escrow |
 | `test/ZakuPool.t.sol` | 26 local tests (zero network) |
-| `test/ZakuEscrow.t.sol` | 11 local tests over the escrow state machine (release / refund / dispute / arbiter / void) |
-| `test/mocks/ConfidentialTokenMock.sol` | minimal ERC-7984-shaped token for the local escrow tests (balances stay ciphertext) |
+| `test/ZakuEscrow.t.sol` | 12 local tests over the escrow state machine (release / refund / dispute / arbiter / void) |
+| `test/ZakuAuditExploits.t.sol` | 5 regression tests — every 2026-12-22 audit finding reproduced against the old code, now asserting the v6 fix |
+| `test/mocks/ConfidentialTokenMock.sol` | ERC-7984 mirror for the local escrow tests (saturating `_update`, operator model; balances stay ciphertext) |
 | `test/ZakuPoolFork.t.sol` | full-flow E2E against the **live BSC testnet FHEVM stack** (fork) |
-| `test/SettleFork.t.sol` | escrow lock, release and arbiter ruling against the **live Zama cUSDC wrapper** (fork) |
+| `test/SettleFork.t.sol` | pull-based escrow lock, release, arbiter ruling and the live-wrapper audit regression (fork) |
 | `script/Deploy.s.sol` | deploy script (reads `ZAKU_PK` from `.env`, optional `ZAKU_ARBITER` / `ZAKU_TOKEN` / `ZAKU_SETTLE_WINDOW`) |
 | `demo/` | Vite + TypeScript web demo (browser-side encryption, wallet reveal, escrow tape, observer view) |
 | `docs/THREAT-MODEL.md` | confidentiality design, decrypt matrix, **MEV & front-running section** |
@@ -125,18 +130,24 @@ maker signs the mandate in-wallet, the agent wallet relays it via
 forge test
 ```
 
-- Local suites run with **zero network**.
+- Local suites run with **zero network** (66 tests across 5 suites).
 - `ZakuBatch` covers `batchCross` (15 tests): pair loop, running
   remaining (no over-fill), `MAX_BATCH` cap sized against the local HCU
   cap, all-or-nothing validation, consent-gating per resulting match.
-- `ZakuEscrow` covers the v5 settlement escrow end to end (11 tests):
-  both-attestation release, the refund window and its two claim guards,
+- `ZakuEscrow` covers the v6 settlement escrow end to end (12 tests):
+  the atomic pull and its readable receipt, both-attestation release,
+  the refund window and its two claim guards,
   dispute freezing the timeout, arbiter release/refund/void, and the
   serial escrow slot's lifecycle.
+- `ZakuAuditExploits` (5 tests) replays every finding of the
+  2026-12-22 external audit as a regression: fake-lock theft, tokenless
+  lock freeze/mint, midpoint overflow, and the cross-match over-fill —
+  each first reproduced against the pre-fix code, now asserted closed.
 - `ZakuPoolForkTest`, `ForkTest` and `SettleForkTest` fork the live
-  BSC testnet stack — expect ~90–150 s per fork test. They prove the real
+  BSC testnet stack (7 tests) — expect ~90–150 s per fork test. They prove the real
   input verifier, real ACL and the real `cUSDCMock` wrapper accept our
-  flow (including the pool spending a locked fill).
+  flow (including the atomic pull, the receipt spend, and the live
+  wrapper's saturating shortfall behavior — observed, not assumed).
 
 ## Deploy (BSC testnet)
 
@@ -226,7 +237,7 @@ the sealed handles, then a second wallet relays it on-chain as
   the other side of the book, not read in a report.
 
 **Validation status (honest):** problem ✅ (citations + first-hand
-experience) · solution ✅ (67 tests, two-wallet E2E, live testnet demo) ·
+experience) · solution ✅ (73 tests, two-wallet E2E, live testnet demo) ·
 desk demand ⏳ **not yet measured** — we claim no interviews we didn't
 do; the post-hackathon step is running the live demo with real desks and
 recording what they actually say.
@@ -255,15 +266,20 @@ recording what they actually say.
 Honest order of what comes next — items 1–2 shipped (what shipped is
 marked; what remains is stated):
 
-1. **Gate token release on the settlement attestation** — SHIPPED in v5:
-   the confidential fill is held by the pool (`lockSettlement`, with a
-   `0.0005 tBNB` bond) and moves again only on `releaseSettlement` (both
-   `confirmSettlement` attestations), a timeout `refundSettlement`, or a
+1. **Gate token release on the settlement attestation** — SHIPPED in v5,
+   hardened to **v6**: the confidential fill is held by the pool
+   (`lockSettlement` now **pulls** it in the same transaction as the
+   `0.0005 tBNB` bond, storing the pull's returned handle as the
+   per-match receipt) and moves again only on `releaseSettlement` (both
+   `confirmSettlement` attestations — spending the receipt), a timeout
+   `refundSettlement`, or a
    binary arbiter ruling (`arbitrate`); `disputeSettlement` freezes the
-   timeout. What is honestly NOT solved: the wrapper has no pull API, so
-   lock attribution is verified by the arbiter against the token's public
-   `ConfidentialTransfer` event rather than on-chain, the escrow slot is
-   serial (one live lock), and the arbiter is a trusted role —
+   timeout. What is honestly NOT solved: the wrapper saturates instead
+   of reverting on a short balance (observed live — a zero-receipt lock
+   resolves through the normal window without the arbiter, but occupies
+   the serial one-live-lock slot until it does), the escrow slot is
+   serial (one live lock — throughput, not safety), and the arbiter is a
+   trusted role (voiding a non-zero receipt would strand it) —
    [THREAT-MODEL §6](docs/THREAT-MODEL.md).
 2. **Stake-based matching economics** — v4 shipped a rate limit (one
    match attempt per address per 15s on both match paths,

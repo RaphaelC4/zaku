@@ -139,6 +139,19 @@ since v4 not unbounded either. Self-match (wash trading) *is* prevented.
 Tested: `test_matchRateLimited_perCallerCooldown`,
 `test_batchRateLimited_perCallerCooldown`.
 
+**f) Limit disclosure to the counterparty (algebra, not a bug)** — the
+fill price is the midpoint `(bid + ask) / 2`. Once both makers decrypt
+their fill, each side can solve for the other's limit:
+`theirs = 2 * fill - yours`. This is inherent to midpoint clearing and
+is **not** fixable on-chain — any two-sided price reveal does it. It
+stays private from *everyone else* (granted to the pair only, §5.3);
+it is the cost of the pair both seeing one clearing price. Documented
+here because the 2026-12-22 external audit raised it (finding 4): it
+cannot be "tested" on-chain because it is arithmetic on two values the
+pair legitimately holds. Mitigations on the roadmap, not this build:
+a batch uniform-clearing price, or RFQ where the taker names the price
+(README roadmap item 5).
+
 ### 5.3 Probing & pinging — the forced-counterparty attack
 
 *(Found by an external review of our own docs, then confirmed line-by-line
@@ -209,16 +222,21 @@ versions in `ZakuPoolForkTest`.
     `test_settlementConfirm_requiresOpenMatch`,
     `test_settlementConfirm_notMakerReverts`,
     `test_settlementConfirm_twiceReverts`.
-  - **v5 — escrow.** The CRYPTO side is enforceable, and now is: the fill
-    is held by the pool and moves only on both attestations, a timeout
-    refund, or an arbiter ruling (§6). Tested in `test/ZakuEscrow.t.sol`
-    and on the live stack in `test/SettleFork.t.sol`.
+  - **v5 → v6 — escrow.** The CRYPTO side is enforceable, and now is:
+    since v6 the lock PULLS the fill atomically (receipt-attributed,
+    §6.2); it moves only on both attestations, a timeout refund, or an
+    arbiter ruling (§6). Tested in `test/ZakuEscrow.t.sol`,
+    `test/ZakuAuditExploits.t.sol` and on the live stack in
+    `test/SettleFork.t.sol`.
 - A **stale match** (created before an earlier match on the same quote
-  was opened) decrypts a fill computed against pre-consumption remaining —
-  the over-claim is visible to the quote's maker, who holds both fills.
-  Consumption saturates, so the quote never underflows, and nothing
-  forces settlement of the stale fill. Tested:
-  `test_staleMatchOverclaim_saturatesNeverUnderflows`.
+  was opened) used to decrypt a fill computed against pre-consumption
+  remaining — on v5 the second match could claim more than was left
+  (audit finding 5). **v6 caps each match's fill to both quotes' CURRENT
+  remaining at the second reveal**, before any grant leaves the
+  contract: the stale match settles exactly what is left (or re-derives
+  as no-match when nothing is left), and consumption still saturates, so
+  the quote never underflows. Tested:
+  `test_staleMatchCappedToRemaining_neverOverClaims`.
 
 **Batch crossing (v3) — same consent, more pairs.** `batchCross(ids)`
 builds a match for every cross-maker pair among 2–6 quotes in a single
@@ -248,15 +266,17 @@ pollution already noted in §5.2e. Tested by `test/ZakuBatch.t.sol`
 | "No MEV exists" | ❌ **not claimed** — ordering griefing and post-fill reaction documented above |
 | "Private mempool / no tx observation" | ❌ **not claimed** — out of scope on BSC testnet |
 
-## 6. Settlement (must not re-leak, must not be grabbable) — [DONE v5]
+## 6. Settlement (must not re-leak, must not be grabbable) — [DONE v6]
 
 Hiding the quote but settling on a plain ERC-20 transfers a public amount —
 the trade re-leaks on the fill block. And letting the seller move the fill
 on a manual action means the buyer is protected by nothing but goodwill.
-v5 fixes both: the crypto side is **held by the pool**, and it still never
-becomes a plaintext.
+v5 fixed both by holding the crypto side in the pool; v6 makes that hold
+**atomic and receipt-attributed** — the pool pulls the fill inside the lock
+transaction itself, and everything downstream spends what actually arrived.
+It still never becomes a plaintext.
 
-### 6.1 The confidential path (unchanged, proven on the live stack)
+### 6.1 The confidential path (proven on the live stack)
 
 - Settlement leg goes through the **confidential token path** on testnet
   (`cUSDCMock`, confidential amount transfers), never a plaintext
@@ -265,58 +285,98 @@ becomes a plaintext.
   not a token — naira has no onchain testnet asset; a P2P desk negotiates
   rates. Stated plainly in the write-up.
 - **Mechanics (empirically confirmed**, `test_escrowLockAndReleaseOnLiveStack`
-  on the real BSC testnet FHEVM stack): the seller re-grants `fillSize` to
-  the token with one `ACL.allow(fillHandle, CUSDC)` call (persistent, public
-  `Allowed` event — reveals *that* H is spendable by the token, not what H
-  is worth), then calls `confidentialTransfer` — no operator grant.
-- Gotcha recorded for implementers: `confidentialTransfer` returns a
-  **handle** (the resulting balance ciphertext), not a `bool`. An interface
-  declaring `returns (bool)` passes solc but reverts with empty data at the
-  first instruction after the call (solc's `word <= 1` ABI validation) —
-  bisected and confirmed on-chain (`settle_v4..v7` traces).
-- The fill is spent using the **fill handle as the amount**, not a balance
-  read: the pool is ACL-allowed on every fill it computes (`allowThis` at
-  match time), while `confidentialBalanceOf(this)` is a `view` and a view
-  call cannot grant ACL — it would hand back a handle the pool may not be
-  allowed to use. The pool re-grants the token immediately before spending,
-  so a locker who revokes the token's grant mid-flight cannot deadlock
-  release, refund or arbitration.
+  and `test_auditFakeLockCannotStealOrFreezeOnLiveStack` on the real BSC
+  testnet FHEVM stack): the seller approves the pool as token operator
+  once (`setOperator(pool, until)`, gated client-side on `isOperator`) and
+  then `lockSettlement{value: LOCK_BOND}` **pulls the fill in the same
+  transaction** via `confidentialTransferFrom`. No separate transfer step,
+  no manual ACL grant on the fill — the pull re-grants the fill handle to
+  the token itself, inside the transaction.
+- The pull returns the handle of **what actually moved** (the wrapper's
+  `select(sufficient, amount, 0)`), stored as `escrows[matchId].receipt`.
+  Both makers are `FHE.allow`ed on the receipt at lock, so the buyer
+  checks it against the fill before paying fiat.
+- Gotcha recorded for implementers: `confidentialTransfer` /
+  `confidentialTransferFrom` return a **handle** (the transferred amount
+  ciphertext), not a `bool`. An interface declaring `returns (bool)` passes
+  solc but reverts with empty data at the first instruction after the call
+  (solc's `word <= 1` ABI validation) — bisected and confirmed on-chain
+  (`settle_v4..v7` traces).
+- The fill is spent using the **receipt handle as the amount**, not a
+  balance read: the pool is ACL-allowed on the receipt (the wrapper
+  granted it persistently on arrival), while `confidentialBalanceOf(this)`
+  is a `view` and a view call cannot grant ACL — it would hand back a
+  handle the pool may not be allowed to use. The pool re-grants the token
+  immediately before spending, so a locker who revokes the token's grant
+  mid-flight cannot deadlock release, refund or arbitration.
 
 ### 6.2 What the escrow holds — and how attribution actually works
 
-The wrapper has **no pull API**, so a contract cannot take custody of the
-fill in one transaction. The lock is therefore two steps, and the second
-step is verified by a role, not by code:
+v6 attribution is **by construction, not by role**. The lock is one
+transaction:
 
-1. the seller calls `confidentialTransfer(pool, fillSize)` (their own tx);
-2. the same maker calls `lockSettlement{value: LOCK_BOND}(matchId)`.
+1. the seller calls `token.setOperator(pool, until)` once (free, any
+   address can do it — gated client-side on `isOperator`);
+2. the same maker calls `lockSettlement{value: LOCK_BOND}(matchId)`,
+   which **pulls the fill atomically**: `confidentialTransferFrom(seller,
+   pool, fillSize)` inside the same tx, storing the returned handle as
+   `escrows[matchId].receipt`.
 
-**Honest limit:** the contract cannot know that step 1 happened — it never
-sees its own incoming ciphertext attribution. The **arbiter** checks it
-against the token's public `ConfidentialTransfer(from, to, amount)` event
-(handle identity, not value). This is a trusted-role check and is stated as
-one, not dressed up as an on-chain guarantee.
+There is no step for the contract to fail to see — the receipt *is* the
+pull's own return value, so nothing needs verifying against an event, and
+no role is involved in attribution.
+
+**Observed live semantics (not assumed).** The wrapper's `_update`
+*saturates*: `transferred = select(sufficient, amount, 0)` — it never
+reverts on a shortfall and never moves more than the balance covers. This
+was pinned down against the real deployed cUSDC wrapper on BSC testnet in
+`test_auditFakeLockCannotStealOrFreezeOnLiveStack` (the deliberate fork run
+before the v6 redeploy), which logged on-chain:
+
+- `shortfall lock (1 USDC vs 6 fill) locked: true` — the pull succeeded
+  with a **zero receipt** (locker had 1, fill was 6, nothing moved);
+- `never-held lock locked: true` — a locker who never held the token
+  also gets a zero receipt, not a revert.
+
+In both cases the escrow then resolved through the normal flow
+(attest → release): the receipt spend moved **nothing**, no value was
+minted, the bond round-tripped to the locker, and the serial slot freed —
+with no arbiter involvement. The local mock mirrors this exact `_update`
+(saturating decrease, persistent grants on the transferred handle); the one
+documented divergence (a never-held address materializes a zero handle
+locally, where the live wrapper reads the mapping directly) is what the
+fork test exists to answer, and empirically both stacks saturate.
 
 Why that is still safe, precisely:
 
-- **Serial escrow slot** (`activeEscrow = matchId + 1`, one live lock at a
-  time). Receipts are not attributable per match on-chain, so instead of
-  pretending they are, only one lock can ever be live — which means the
-  pool's token balance belongs to that lock, and a fake lock can never
-  spend a real one's funds.
-- **Fake lock → `voidEscrow` (arbiter):** no fill moves (there is none to
-  move), the slot reopens, and the `0.0005 tBNB` bond is slashed to the
-  counterparty — griefing costs money and pays the person it targeted.
-- **Residual exposure, stated:** between a fake lock and the arbiter's
-  void, the counterparty's protection is the `SETTLE_WINDOW` — they must
-  either `confirmSettlement` (which blocks the refund as the payer's claim)
-  or `disputeSettlement` before the locker's refund becomes callable. The
-  demo deploys a **60s** window so this is watchable; production would use
-  48–72h. Dispute-side bonds are roadmap, not built.
-- **`voidEscrow` moves no fill on purpose.** A fake lock has no receipt;
-  but voiding a lock that *did* receive tokens would strand them, so in
-  that case the arbiter must `arbitrate` instead. That is a trusted-role
-  mistake with a stated remedy, not a hidden one.
+- **Receipt-by-pull.** Release and refund spend `escrows[matchId].receipt`
+  — per-match, what actually arrived — never the computed `fillSize` and
+  never the pool's aggregate balance. A fake lock's zero receipt moves
+  zero; no escrow can ever spend another's in-flight deposit. (On v5 it
+  could: the audit's finding 1, reproduced against the old code before
+  the fix.)
+- **Serial escrow slot** (`activeEscrow = matchId + 1`, one live lock at
+  a time) is kept as a **throughput/simplicity choice**, not as the
+  safety argument — receipts are per-match since v6, so the safety
+  argument is the receipt itself. Parallel settlement would still need
+  window bookkeeping; not built.
+- **A zero-receipt lock self-resolves.** It occupies the slot only until
+  the parties act: both attest → release spends the zero receipt and
+  frees the slot; nobody acts → after `SETTLE_WINDOW` anyone calls
+  refund, same outcome. No arbiter, no freeze, no mint (all three
+  asserted locally in `ZakuAuditRegressionTest` and on the live stack in
+  the fork test above). Residual, stated: during the window the slot IS
+  occupied — the counterparty's protection is watching the receipt they
+  can both read (granted at lock) and disputing before the window ends,
+  exactly as for any lock. The demo uses a 60s window so this is
+  watchable; production would use 48–72h.
+- **`voidEscrow` is a safety net, not the only unblock.** It still
+  exists for a lock the parties will not resolve: bond slashed to the
+  counterparty, slot reopens, no fill moves. **Voiding a lock whose
+  receipt is NOT zero would strand real tokens** — in that case the
+  arbiter must `arbitrate` instead. That trusted-role mistake is stated
+  plainly, not hidden (and `test_voidSlashesBondToCounterparty` runs it
+  on a lock that DID pull a real receipt).
 
 ### 6.3 Who can move the fill
 
@@ -326,8 +386,11 @@ Why that is still safe, precisely:
 | `refundSettlement` | anyone | window elapsed AND not mutually attested AND the counterparty (the NGN payer) has not attested |
 | `disputeSettlement` | either maker | freezes the timeout; only an arbiter ruling ends it |
 | `arbitrate` | arbiter only | Locked or Disputed |
-| `voidEscrow` | arbiter only | lock with no token receipt; bond → counterparty |
+| `voidEscrow` | arbiter only | lock the parties will not resolve; bond → counterparty; a NON-zero receipt must be `arbitrate`d instead or it strands |
 
+- **Both terminal paths spend the per-match receipt** (`_sendFill`):
+  release hands `escrows[matchId].receipt` to the counterparty, refund
+  hands it back to the locker — a zero receipt moves zero on either.
 - **Binary rulings only.** `arbitrate(matchId, bool)` sends the whole fill
   one way. A split ruling would require decrypting the fill to the arbiter,
   which this build does not do.
@@ -341,13 +404,17 @@ Why that is still safe, precisely:
 ### 6.4 Trust assumptions, listed
 
 - **Arbiter liveness and honesty** (demo: the deployer wallet, shown in the
-  UI). It rules disputes, voids fake locks, and can be wrong — voiding a
-  real receipt strands it; releasing to the wrong side moves the fill.
-- **Counterparty watchfulness** within `SETTLE_WINDOW` for an unattributed
-  lock (§6.2).
-- **One escrow at a time** — throughput, not safety: parallel settlement
-  would need per-match attributable receipts, which needs a wrapper with a
-  pull/permit API.
+  UI). It rules disputes and resolves abandoned locks, and can be wrong —
+  `voidEscrow` on a lock with a NON-zero receipt strands that receipt
+  (the remedy is `arbitrate`, stated in §6.2); releasing to the wrong
+  side moves the fill. Attribution itself needs no role since v6.
+- **Counterparty watchfulness** within `SETTLE_WINDOW` — now on better
+  footing: the receipt is granted to both makers AT LOCK, so the buyer
+  reads exactly what arrived before paying fiat, and disputes if it came
+  up short. What remains unverifiable on any chain is the NGN leg itself.
+- **One escrow at a time** — throughput, not safety: receipts are
+  per-match since v6, so parallel settlement is a bookkeeping choice
+  (multiple live windows), deliberately not built for this demo.
 
 ## 7. Agent path (prompt-injection defense) — [DONE]
 
@@ -399,5 +466,6 @@ ZakuPool itself: **no owner, no admin, no upgrade, no pause** — anyone can
 `matchQuotes`, only a maker can `cancelQuote`, a match opens only with both
 makers' consent, nobody can read a fill they are not party to, and the only
 privileged address in the whole system is the arbiter, whose powers are
-exactly two: rule a live escrow (`arbitrate`, binary) and void a lock that
-never held tokens (`voidEscrow`). Neither can read anything.
+exactly two: rule a live escrow (`arbitrate`, binary) and resolve a lock
+the parties will not (`voidEscrow`, bond slash — safe only for a zero
+receipt, §6.2). Neither can read anything.

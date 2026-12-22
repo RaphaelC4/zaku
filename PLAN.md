@@ -250,9 +250,37 @@ cite in "mainnet readiness", do not deploy to it.
 
 Done so far (all before the Dec 24 window):
 
+- **V6 AUDIT REMEDIATION (2026-12-22):** external audit of the v5
+  escrow (five findings, each first REPRODUCED as an exploit test against
+  the old code, then closed): (1+2) `lockSettlement` now **pulls** the
+  fill atomically — `setOperator(pool, until)` once, then
+  `confidentialTransferFrom` inside the lock tx, with the returned
+  handle stored as a per-match `Escrow.receipt`; release/refund spend the
+  RECEIPT, never `fillSize` and never the aggregate balance, so a fake
+  lock moves nothing and cannot spend an in-flight deposit. The wrapper's
+  saturating `_update` was pinned against the real deployed cUSDC before
+  redeploy (fork log: `shortfall lock locked: true`,
+  `never-held lock locked: true`) — a zero receipt resolves through the
+  normal attest/release (or window refund) with no arbiter, no freeze,
+  no mint, bond round-tripping. (3) `MAX_PRICE = 1e12` clamp at submit
+  keeps the midpoint sum from wrapping euint64 (finding 3: a u64max bid
+  vs a 1590 ask had filled at 794, below the seller's limit). (4) The
+  counterparty learning your limit from the fill (`theirs = 2*fill -
+  yours`) is midpoint algebra, not a bug — documented in THREAT-MODEL
+  §5.2f. (5) Cross-match fill cap at the second reveal: `fillSize` is
+  clamped to both quotes' current remaining BEFORE any grant leaves the
+  contract, and `matched` is re-derived, so one quote can no longer open
+  two full-size fills. `src/Counter.sol` + `test/Counter.t.sol` deleted
+  (template leftover, audit finding). Serial slot kept as a
+  throughput/simplicity choice — the safety argument is the receipt.
+  Suites green: **66 local + 7 fork = 73 total**; stale-match test
+  renamed `test_staleMatchOverclaim_saturatesNeverUnderflows` →
+  `test_staleMatchCappedToRemaining_neverOverClaims` (its old assertions
+  encoded the over-claim finding 5 removed).
 - **STALE-MATCH HARDENING (2026-12-20):** review-driven gap closed —
   explicit test for two matches on one quote opened with no reveal
-  between (`test_staleMatchOverclaim_saturatesNeverUnderflows`): the
+  between (`test_staleMatchOverclaim_saturatesNeverUnderflows` — renamed
+  in v6, see entry above): the
   stale fill over-claims visibly, consumption saturates, the quote never
   underflows. THREAT-MODEL §5.3 residual bullet added. Tests/docs only —
   no contract change, no redeploy. Local suite now 41 green + 5 fork =
