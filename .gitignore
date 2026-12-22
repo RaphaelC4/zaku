@@ -33,3 +33,6 @@ demo/.second-wallet.*
 demo/public/harness/
 
 .vercel/
+
+# Local working doc (internal review + self-scores — never commit)
+docs/ACTION-LIST.md
