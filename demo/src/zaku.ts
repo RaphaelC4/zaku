@@ -18,7 +18,6 @@ export const isDeployed = ZAKU_ADDRESS.toLowerCase() !== ZERO_ADDRESS;
 // BSC testnet settlement stack (docs.zama.org/protocol/addresses)
 export const USDC_ADDRESS = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC" as const;
 export const CUSDC_ADDRESS = "0xbD875FBC6048461f703691793049Da082CeF9e78" as const;
-export const ACL_ADDRESS = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36" as const;
 
 export const ZAKU_ABI = [
   {
@@ -114,11 +113,13 @@ export const ZAKU_ABI = [
     inputs: [{ name: "matchId", type: "uint256" }],
     outputs: [{ name: "", type: "bool" }],
   },
-  // --- v5 settlement escrow -------------------------------------------------
-  // The crypto side of a match is HELD by the pool: lock (fill + bond),
-  // then it moves again only on release (both attestations), a timeout
-  // refund, a dispute + arbiter ruling, or a void (fake lock, bond
-  // slashed). One live lock at a time (serial slot `activeEscrow`).
+  // --- v6 settlement escrow ---------------------------------------------------
+  // The crypto side of a match is HELD by the pool: lockSettlement PULLS
+  // the fill atomically (confidentialTransferFrom) and posts the bond,
+  // then it moves again only on release (both attestations, spending the
+  // per-match receipt), a timeout refund, a dispute + arbiter ruling, or
+  // a void (bond slashed). One live lock at a time (serial slot
+  // `activeEscrow`).
   {
     type: "function",
     name: "lockSettlement",
@@ -174,6 +175,7 @@ export const ZAKU_ABI = [
       { name: "lockedAt", type: "uint64" },
       { name: "bond", type: "uint256" },
       { name: "state", type: "uint8" },
+      { name: "receipt", type: "bytes32" },
     ],
   },
   {
@@ -323,20 +325,27 @@ export const CUSDC_ABI = [
     ],
     outputs: [{ name: "", type: "bytes32" }],
   },
-] as const;
-
-// FHE ACL: the seller re-grants the fill handle to the token (persistent,
-// public Allowed event — reveals *that* H is spendable, not what H is worth).
-export const ACL_ABI = [
+  // v6: lockSettlement PULLS the fill via confidentialTransferFrom, which
+  // requires the seller to have approved the pool as operator once.
   {
     type: "function",
-    name: "allow",
+    name: "setOperator",
     stateMutability: "nonpayable",
     inputs: [
-      { name: "handle", type: "bytes32" },
-      { name: "account", type: "address" },
+      { name: "operator", type: "address" },
+      { name: "until", type: "uint48" },
     ],
     outputs: [],
+  },
+  {
+    type: "function",
+    name: "isOperator",
+    stateMutability: "view",
+    inputs: [
+      { name: "holder", type: "address" },
+      { name: "spender", type: "address" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
   },
 ] as const;
 
@@ -362,9 +371,12 @@ export interface MatchRow {
 }
 
 /**
- * v5 escrow row (`escrows(matchId)` getter). `state` is the EscrowState
+ * v6 escrow row (`escrows(matchId)` getter). `state` is the EscrowState
  * enum as a number: 0 None · 1 Locked · 2 Disputed · 3 Released ·
  * 4 Refunded · 5 Voided. Terminal states (3-5) never reopen.
+ * `receipt` is the handle of what the lock's pull ACTUALLY moved (zero
+ * handle when the locker could not cover the fill) — the amount both
+ * makers can read before any money changes hands.
  */
 export interface EscrowRow {
   matchId: number;
@@ -372,6 +384,7 @@ export interface EscrowRow {
   lockedAt: bigint;
   bond: bigint;
   state: number;
+  receipt: `0x${string}`;
 }
 
 export const EscrowState = {
@@ -705,10 +718,10 @@ export async function revealFill(session: Session, m: MatchRow): Promise<FillRev
 }
 
 /**
- * Settlement shield (seller-side, v5 lock step 0 — three txs):
- *   1. mint + approve + wrap  → seller holds an encrypted balance ≥ fillSize
- * Then `grantFillToToken` (ACL) and `moveFill(pool, …)` complete the
- * two-step lock with `lockEscrow`. No plaintext amount appears anywhere.
+ * Settlement shield (seller-side, v6 lock step 0 — three txs):
+ *   mint + approve + wrap  → seller holds an encrypted balance ≥ fillSize
+ * The fill itself moves inside `lockSettlement` (the pool pulls it);
+ * no plaintext amount appears anywhere.
  */
 export async function shieldForSettlement(session: Session, amount: bigint): Promise<void> {
   const approveTx = await session.walletClient.writeContract({
@@ -742,38 +755,26 @@ export async function shieldForSettlement(session: Session, amount: bigint): Pro
   await session.publicClient.waitForTransactionReceipt({ hash: wrapTx });
 }
 
-/** Seller re-grants the fill handle to the settlement token (one ACL call). */
-export async function grantFillToToken(session: Session, fillHandle: `0x${string}`): Promise<`0x${string}`> {
-  const tx = await session.walletClient.writeContract({
-    address: ACL_ADDRESS,
-    abi: ACL_ABI,
-    functionName: "allow",
-    args: [fillHandle, CUSDC_ADDRESS],
-    account: session.account,
-    chain: session.walletClient.chain,
-  });
-  await session.publicClient.waitForTransactionReceipt({ hash: tx });
-  return tx;
-}
-
 /**
- * Settlement step 1 of the v5 lock: the seller moves the ciphertext fill
- * into the pool's custody — `to` is ZAKU_ADDRESS for an escrow lock.
- * Amount never appears in calldata (it is a handle).
- *
- * The token has no pull API, so this cannot be one tx with the bond:
- * transfer first, then `lockEscrow`.
+ * v6 seller-side approval: `lockSettlement` pulls the fill with
+ * `confidentialTransferFrom`, which requires the caller to be the
+ * seller's token operator. Gated on `isOperator` so repeat locks skip
+ * the tx entirely. Returns the tx hash, or null when already approved.
  */
-export async function moveFill(
-  session: Session,
-  to: `0x${string}`,
-  fillHandle: `0x${string}`,
-): Promise<`0x${string}`> {
+export async function ensureOperator(session: Session): Promise<`0x${string}` | null> {
+  const already = (await session.publicClient.readContract({
+    address: CUSDC_ADDRESS,
+    abi: CUSDC_ABI,
+    functionName: "isOperator",
+    args: [session.account, ZAKU_ADDRESS],
+  })) as boolean;
+  if (already) return null;
+
   const tx = await session.walletClient.writeContract({
     address: CUSDC_ADDRESS,
     abi: CUSDC_ABI,
-    functionName: "confidentialTransfer",
-    args: [to, fillHandle],
+    functionName: "setOperator",
+    args: [ZAKU_ADDRESS, 281474976710655], // type(uint48).max — never expires
     account: session.account,
     chain: session.walletClient.chain,
   });
@@ -781,7 +782,7 @@ export async function moveFill(
   return tx;
 }
 
-// --- v5 escrow operations ---------------------------------------------------
+// --- v6 escrow operations ---------------------------------------------------
 
 /** Read the escrow row for a match (state 0 = never locked). */
 export async function readEscrow(session: Session, matchId: number): Promise<EscrowRow> {
@@ -790,9 +791,9 @@ export async function readEscrow(session: Session, matchId: number): Promise<Esc
     abi: ZAKU_ABI,
     functionName: "escrows",
     args: [BigInt(matchId)],
-  })) as readonly [`0x${string}`, bigint, bigint, number];
+  })) as readonly [`0x${string}`, bigint, bigint, number, `0x${string}`];
 
-  return { matchId, locker: r[0], lockedAt: r[1], bond: r[2], state: Number(r[3]) };
+  return { matchId, locker: r[0], lockedAt: r[1], bond: r[2], state: Number(r[3]), receipt: r[4] };
 }
 
 /** Read the deployment parameters (arbiter, window, bond, slot). */
@@ -824,11 +825,11 @@ export async function readPoolConfigAnon(): Promise<PoolConfig> {
 }
 
 /**
- * Post the lock bond and record this match as the one live escrow.
- * The CRYPTO side must already be with the pool (moveFill above) — the
- * token has no pull API, so the two calls cannot be atomic; attribution
- * of the receipt is the arbiter's check against the token's public
- * ConfidentialTransfer event (docs/THREAT-MODEL.md 6.2).
+ * v6 lock: post the bond AND pull the fill — one transaction. The pool
+ * re-grants the fill handle to the token itself and stores the pull's
+ * returned handle as the escrow receipt (what actually moved, readable
+ * by both makers). Requires `ensureOperator` first; there is no
+ * separate transfer step to front-run (docs/THREAT-MODEL.md 6.2).
  */
 export async function lockEscrow(session: Session, matchId: number, bond: bigint): Promise<`0x${string}`> {
   return session.walletClient.writeContract({

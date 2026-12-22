@@ -31,7 +31,7 @@ actually negotiates.
 | Requirement | Where |
 |---|---|
 | Encrypted at rest: quotes / sizes | §2 **[DONE]** — `ebool`/`euint64` handles in state, `getQuote` returns ciphertext |
-| Encrypted in motion: settlement amount | §6 **[DONE]** — confidential token path, proven on live stack (`test_settlementOnLiveStack`) |
+| Encrypted in motion: settlement amount | §6 **[DONE]** — confidential token path, atomic pull-lock with per-match receipt, proven on live stack (`test_escrowLockAndReleaseOnLiveStack`) |
 | Who can decrypt | §3 matrix **[DONE]** — counterparties → fill only, granted when both open; third-party denial is a passing test |
 | What still leaks | §4 — addresses, timing, existence, cancellation, correlation, all enumerated |
 | **MEV & front-running section** | §5 **[DONE]** — intent-leakage claim supported, ordering/post-fill/mempool limits stated, explicit *not claimed* table |
@@ -48,25 +48,29 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
 **[DONE]**
 - Two sealed quotes → match on ciphertext → both makers reveal → fill
   decrypts to the pair only: `test_fullFlowOnLiveBscTestnetStack` (real
-  BSC testnet FHEVM stack via fork). 67 tests total: 61 local green
-  against v5 (escrow, settlement-attestation, rate-limit and fuzz suites
-  included), the 6 fork suites green locally and on every CI push
-  (public annotations name any failing test; run 32 green, forge
-  1.11.0).
+  BSC testnet FHEVM stack via fork). 73 tests total: 66 local green
+  against v6 (escrow, audit-regression, settlement-attestation,
+  rate-limit and fuzz suites included), the 7 fork tests green locally
+  and on every CI push (public annotations name any failing test).
 - **Batch crossing (v3):** `batchCross` puts up to 6 sealed quotes
   through every cross-maker pair in one tx — 15 tests in `ZakuBatch.t.sol`
   (running remaining no-over-fill, `MAX_BATCH` vs the HCU cap,
   all-or-nothing validation, per-match consent), demo step 3 gained a
   multi-select + **CROSS BATCH** button.
-- **Settlement escrow (v5) on the live stack:** `test_escrowLockAndReleaseOnLiveStack`
-  — seller ACL re-grant → `confidentialTransfer` to the POOL →
-  `lockSettlement` with the bond → both makers `confirmSettlement` → a
+- **Settlement escrow (v5 → v6) on the live stack:**
+  `test_escrowLockAndReleaseOnLiveStack` — seller `setOperator` once →
+  `lockSettlement` **pulls the fill atomically** in the same tx as the
+  bond → both makers `confirmSettlement` → a
   stranger calls `releaseSettlement` → balances decrypt to buyer=6,
   seller=94, pool holding neither ciphertext nor bond;
   `test_arbiterRulesDisputeOnLiveStack` proves the timeout refund is
   blocked by the payer's claim, a dispute freezes it, and the arbiter's
   ruling moves the fill. `test_thirdPartyCannotSpendFill` denies a
-  non-holder.
+  non-holder, and `test_auditFakeLockCannotStealOrFreezeOnLiveStack`
+  replays the audit's fake-lock attacks against the **real wrapper**
+  (shortfall and never-held locks: both lock with a zero receipt and
+  resolve through the normal window without the arbiter — observed
+  live, not assumed).
 - Deploy **live on chain 97**: `ZakuPool` = `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5`
   (v5 settlement escrow + arbiter; supersedes v4 `0xf819…`, v3 `0x0bFf…`,
   v2 `0xBa01…` and v1 `0xd8C66…`, which stay on-chain). (`forge script
@@ -123,10 +127,12 @@ step in plain language.
 gap table (the six deductions we raised against this build ourselves —
 nothing hidden, each with status and path).
 
-- Clean, commented, tested code: 67 tests including live-stack E2E, a
+- Clean, commented, tested code: 73 tests including live-stack E2E, a
   confidential-settlement E2E, the signed-mandate suite, the batch
-  suite, the v5 escrow + arbiter suite, the v4 settlement-attestation +
-  rate-limit suites, and 3 fuzz properties x 64 runs (fill = min, batch
+  suite, the v6 escrow + arbiter suite, the **audit-regression suite**
+  (all five 2026-12-22 findings reproduced against the pre-fix code),
+  the v4 settlement-attestation + rate-limit suites, and 3 fuzz
+  properties x 64 runs (fill = min, batch
   remaining conservation, saturating consumption — no underflow at the
   clamp boundary); deploy script; pinned toolchain (`foundry.toml`).
 - **Path to production:** `ZamaBscConfig` already covers chainId 56 —
@@ -179,12 +185,35 @@ that cap — a full batch stays inside one transaction's FHE budget.
 
 | Gap (self-identified) | Status | Why it is honest | Path |
 |---|---|---|---|
-| NGN leg is off-chain — no settlement record on-chain | **[SHIPPED v5]** both legs now have a home: `confirmSettlement` records the off-chain payment (mutual, `SettlementCompleted`), and `lockSettlement` holds the confidential fill so it can only move on `releaseSettlement` (both attestations), a timeout `refundSettlement`, or a binary arbiter ruling. 15 tests + demo | The contract still cannot see bank transfers — the escrow enforces the CRYPTO side only; lock attribution is arbiter-verified against the token's public `ConfidentialTransfer` event because the wrapper has no pull API, and the arbiter is a trusted role (THREAT-MODEL §6) | Longer settle window + dispute-side bonds, and per-match attributable receipts if a wrapper with pull/permit ships — roadmap |
+| NGN leg is off-chain — no settlement record on-chain | **[SHIPPED v5 → hardened v6]** both legs now have a home: `confirmSettlement` records the off-chain payment (mutual, `SettlementCompleted`), and `lockSettlement` **pulls** the confidential fill atomically so it can only move on `releaseSettlement` (both attestations, spending the per-match receipt), a timeout `refundSettlement`, or a binary arbiter ruling. 17 escrow/regression tests + demo | The contract still cannot see bank transfers — the escrow enforces the CRYPTO side only; attribution of the lock is now on-chain by construction (the pull's own returned receipt, THREAT-MODEL §6.2), the arbiter remains a trusted role for disputes, and the wrapper's saturating shortfall means a zero-receipt lock occupies the serial slot until its window resolves | Longer settle window + dispute-side bonds; parallel escrows — roadmap |
 | Test settlement asset is `cUSDCMock`, not real money | **by rule** — testnet-only hackathon, no real funds permitted | Real USDC behind the same wrapper is one address swap | Mainnet deploy uses real USDC — roadmap 4 |
 | No audit, no mainnet deployment | **by rule** — testnet-only submission | `ZamaBscConfig` already resolves chainId 56; code deploys unchanged | Audit + mainnet numbers before real value — roadmap 4 |
 | Desk validation not done | **not done, not claimed** — no interview is claimed anywhere (README "Validation status" says ⏳ honestly); this submission ships without one | We refuse to fabricate market validation | Roadmap 3 (post-hackathon): run the live demo with real Nigerian desks, record what they say |
 | Bilateral/batch matching, not an order book | **deliberate** — a dark pool matches counterparties; a book would be a different product | `batchCross` already crosses every maker pair in one tx without publishing a book | RFQ desk UX; price-priority only if desks ask — roadmap 5 |
 | Metadata public (addresses, existence, timing, gas) | **accepted residual** — full leak inventory in THREAT-MODEL §5.1 | Terms, prices and sizes stay sealed; full metadata privacy needs private ordering, out of scope | Private relay research post-hackathon |
+
+### External audit (2026-12-22) → response
+
+An external review of the v5 escrow raised five findings. Each was
+first **reproduced as an exploit test against the pre-fix code** (so we
+could not talk ourselves out of any of them), then closed in v6 — the
+reproductions now live on as regressions in
+`test/ZakuAuditExploits.t.sol` (5 tests):
+
+| Finding | Verified? | v6 response |
+|---|---|---|
+| 1. Fake lock spends a victim's unlocked in-flight deposit | **true** — release debited the pool's aggregate balance | `lockSettlement` **pulls** atomically; release/refund spend the per-match **receipt** — a fake lock's receipt is zero, so it moves nothing (THREAT-MODEL §6.2) |
+| 2. Tokenless lock freezes the serial slot or mints value | **true** — release/refund either reverted or minted | The wrapper saturates — **observed live** in `test_auditFakeLockCannotStealOrFreezeOnLiveStack`: a zero receipt resolves through the normal window with no arbiter, no freeze, no mint |
+| 3. Midpoint sum wraps `euint64` (u64max bid vs 1590 ask → 794 fill) | **true** — below the seller's limit | `MAX_PRICE = 1e12` clamp on the encrypted price at submit (`test_regression_midpointClampedAtSubmit`) |
+| 4. Counterparty learns your limit from the fill (`theirs = 2·fill − yours`) | **true** — arithmetic on two values the pair legitimately holds | Inherent to midpoint clearing, documented in THREAT-MODEL §5.2f; uniform clearing / RFQ are roadmap mitigations, not this build |
+| 5. One quote matched twice opens two full-size fills | **true** — consumption happens at reveal, so pre-reveal matches double-claimed | Fill capped to both quotes' **current** remaining at the second reveal, before any grant leaves the contract (`test_regression_quoteNeverOverFilledAcrossMatches`) |
+
+Also closed from the same review: the template `Counter.sol` (dead
+`src/` code whose value was made publicly decryptable) is deleted, and
+the docs' former "no pull API" / "arbiter-verified attribution" claims
+were rewritten to match the v6 mechanics (THREAT-MODEL §6.1/§6.2) —
+including recording the wrapper's saturating shortfall behavior as
+*observed on the live stack*, not assumed.
 
 ## Submission checklist → status
 

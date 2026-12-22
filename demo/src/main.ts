@@ -30,8 +30,7 @@ import {
   revealFill,
   attemptObserverDecrypt,
   shieldForSettlement,
-  grantFillToToken,
-  moveFill,
+  ensureOperator,
   readEscrow,
   readPoolConfig,
   readPoolConfigAnon,
@@ -243,7 +242,7 @@ function isParty(q: QuoteRow | undefined): boolean {
 
 /** The escrow row for a match — absent reads as "never locked" (state 0). */
 function escrowOf(id: number): EscrowRow {
-  return escrows.get(id) ?? { matchId: id, locker: ZERO_ADDRESS, lockedAt: 0n, bond: 0n, state: 0 };
+  return escrows.get(id) ?? { matchId: id, locker: ZERO_ADDRESS, lockedAt: 0n, bond: 0n, state: 0, receipt: ZERO_ADDRESS };
 }
 
 /** Is the connected wallet the deployment's arbiter? */
@@ -925,10 +924,12 @@ function escrowErrText(e: unknown): string {
 }
 
 /**
- * v5 lock (seller side): shield the exact fill, authorise the token on
- * the handle, move the ciphertext INTO THE POOL, then post the bond.
- * Four txs because the token wrapper has no pull API — the same two-step
- * the fork suite replays on the live stack.
+ * v6 lock (seller side): shield the exact fill into an encrypted
+ * balance, approve the pool as token operator once (skipped when
+ * already approved), then `lockSettlement` PULLS the fill and posts
+ * the bond in the same transaction — no separate transfer step, no
+ * manual ACL grant; the pull's returned handle becomes the escrow
+ * receipt. Same flow the fork suite replays on the live stack.
  */
 async function onLock(id: number): Promise<void> {
   if (!session || !poolConfig) return;
@@ -941,17 +942,15 @@ async function onLock(id: number): Promise<void> {
     await shieldForSettlement(session, rev.fillSize);
     log("shielded — the balance is a ciphertext handle now, not a number", "ok");
 
-    log("authorising the settlement token on the fill handle (one ACL call)…");
-    await grantFillToToken(session, m.fillSize);
-    log("grant recorded — the public Allowed event shows the handle, never the amount", "ok");
+    log("checking the pool's token-operator approval (one-time — later locks skip it)…");
+    const opTx = await ensureOperator(session);
+    if (opTx) log("operator approved — the pool can now pull the fill inside the lock tx", "ok");
+    else log("already approved — skipping straight to the lock", "ok");
 
-    log("moving the fill into the pool's custody — the amount never appears in calldata…");
-    await moveFill(session, ZAKU_ADDRESS, m.fillSize);
-
-    log(`posting the ${Number(poolConfig.lockBond) / 1e18} tBNB bond and opening the settlement window…`);
+    log(`posting the ${Number(poolConfig.lockBond) / 1e18} tBNB bond — the pool pulls the fill in the same transaction…`);
     const tx = await lockEscrow(session, id, poolConfig.lockBond);
     await session.publicClient.waitForTransactionReceipt({ hash: tx });
-    log(`escrow locked — the pool holds the fill and the bond until release, refund or a ruling · tx ${short(tx)}`, "ok");
+    log(`escrow locked — the pool pulled the fill and holds it with the bond until release, refund or a ruling · tx ${short(tx)}`, "ok");
     await refresh();
   } catch (e) {
     log(`lock failed: ${escrowErrText(e)}`, "err");
