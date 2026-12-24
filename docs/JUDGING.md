@@ -208,7 +208,7 @@ grants, the fill cap and the remaining consumption.
 MAX_BATCH worst-case test (10.03M gas, 15 pairs) is sized against
 that cap — a full batch stays inside one transaction's FHE budget.
 
-### The six honest gaps → status → path
+### The seven honest gaps → status → path
 
 | Gap (self-identified) | Status | Why it is honest | Path |
 |---|---|---|---|
@@ -218,6 +218,7 @@ that cap — a full batch stays inside one transaction's FHE budget.
 | Desk validation not done | **not done, not claimed** — no interview is claimed anywhere (README "Validation status" says ⏳ honestly); this submission ships without one | We refuse to fabricate market validation | Roadmap 3 (post-hackathon): run the live demo with real Nigerian desks, record what they say |
 | Bilateral/batch matching, not an order book | **deliberate** — a dark pool matches counterparties; a book would be a different product | `batchCross` already crosses every maker pair in one tx without publishing a book | RFQ desk UX; price-priority only if desks ask — roadmap 5 |
 | Metadata public (addresses, existence, timing, gas) | **accepted residual** — full leak inventory in THREAT-MODEL §5.1 | Terms, prices and sizes stay sealed; full metadata privacy needs private ordering, out of scope | Private relay research post-hackathon |
+| FHE cost and latency are significant | **real, bounded, published** — gas table above: seal 420k, first reveal 61k, lock 684k, release 537k (medians); the maker's seal takes ~10–30s (in-browser proof + testnet tx), everything after is seconds | The cost lands once per trade, only on the maker (the counterparty never encrypts), exactly where value moves — versus the public rail's price, which is the documented failure: undercut on visible size, 60%+ short-paid, 45%+ fake screenshots, 1-in-6 suspicious (README §Market). Cheap and hunted vs. bounded cost and sealed | Mainnet cost numbers before any real value — roadmap 4; FHE overhead tracks Zama stack upgrades (protocol-apps v3.0 today); private ordering sits with the metadata row above |
 
 ### External audit (2026-12-22) → response
 
