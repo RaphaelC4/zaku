@@ -8,6 +8,9 @@
 
 Sealed quotes in. One number out. Nobody sees your book.
 
+**A sealed-quote and escrow rail for Nigerian P2P desks that don't want
+their quoted liquidity exposed.**
+
 Nigerian P2P traders quote on public order books, where visible size gets
 hunted — scammers target it, competitors undercut it. Zaku is a bilateral
 dark pool: side, price and size are **FHE-encrypted in the browser** before
@@ -263,6 +266,9 @@ recording what they actually say.
 - Public by design: participant addresses, quote/match existence and timing,
   cancellation, gas. See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for
   the full leak inventory including MEV limits.
+- The arbiter is a **single known operator** (the deployer) — fine for
+  testnet, not for mainnet: the post-hackathon step is a multi-sig or
+  arbiter committee before any real value touches the pool (roadmap 4).
 
 ## Roadmap (after the hackathon)
 
