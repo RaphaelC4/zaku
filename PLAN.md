@@ -273,8 +273,17 @@ Done so far (all before the Dec 24 window):
   from repo root; live bundle verified serving the v7 address, no
   `activeEscrow`, `CHECK RECEIPT` / `REVEAL FILL` present. Suites green:
   **69 local + 7 fork = 76 total**, all green against the v7 source
-  (fork re-run 2026-12-25: 7/7). Remaining: live two-wallet v7 E2E
-  through the UI.
+  (fork re-run 2026-12-25: 7/7). **Live two-wallet v7 E2E through the UI
+  passed** (JUDGING "Full v7 escrow E2E"): A seals BUY 6 @ 1,610, B seals
+  SELL 6 @ 1,590 → match → both open → both reveal `FILLED @ 1,600.00 ·
+  6.00 USDT` → B locks with the fixed 1,000 USDC shield (lock tx
+  `0x277c4c…fd138c`) → CHECK RECEIPT by both: "receipt says 6.00 USDT
+  actually entered the pool — covers the 6.00 fill ✓" → both confirm
+  (B `0x43c61f…64ba1e`, A `0x1269f4…80b176`) → A releases (`0x2318db…5f7aba`,
+  `SettlementReleased` to buyer, bond back to locker) → readback
+  `escrows(0)` state 3 Released, receipt `0x6de733bb…0500`,
+  `settlementComplete(0)` true; observer view shows the escrow row and
+  seller-role note, public decrypt attempt denied.
 - **V6 DEPLOYED + LIVE TWO-WALLET E2E (2026-12-22):** v6 live on chain
   97 at `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04` (supersedes v5
   `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5`; deploy gas 3,284,717,
@@ -500,9 +509,9 @@ Done so far (all before the Dec 24 window):
 Remaining for this submission: post the X thread Jan 10–15 (≤280 chars
 per post, draft in `docs/X-THREAD.md`) and add its URL as the 4th HackQuest
 link; desk interviews were dropped for this submission (roadmap 3, script
-kept in `docs/DESK-INTERVIEW.md`); live two-wallet E2E re-run on v7 through
-the demo UI is optional verification, not a blocker. Post-deadline roadmap
-lives in README.
+kept in `docs/DESK-INTERVIEW.md`). The live two-wallet v7 E2E through the
+demo UI ran 2026-12-25 and passed (JUDGING "Full v7 escrow E2E").
+Post-deadline roadmap lives in README.
 
 
 

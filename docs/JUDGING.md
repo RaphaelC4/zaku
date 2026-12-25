@@ -132,6 +132,42 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   success (viem resolves reverted receipts) — every tx wait now checks
   `receipt.status` and fails loudly instead, and A's re-send was
   verified on-chain (`settlementConfirmed` = true) before release.
+- **Full v7 escrow E2E through the real UI, two wallets, live chain (2026-12-25, v7):**
+  seal BUY 6 @ 1,610 (A, tx `0x0ad02b…7568f9`) + seal SELL 6 @ 1,590
+  (B, tx `0xbfbedf…85bc2c`) → match on ciphertext (tx `0x269459…813f7f`)
+  → both makers open by consent → both reveal `FILLED @ 1,600.00 ·
+  6.00 USDT` (midpoint; size = min of the two) → seller **LOCK IN
+  ESCROW**: shield wraps the **fixed 1,000 USDC** constant (log:
+  "shielding a fixed 1,000.00 cUSDCMock … never the fill size") → one-time
+  `setOperator` → `lockSettlement` **pulls the fill atomically and posts
+  the bond in one tx** (tx `0x277c4c80427719dbbab6ed9560633b77f13bbfa28206a7c14a83a57f4efd138c`,
+  block 150485104; readback `escrows(0)`: locker = seller, state 1
+  Locked, bond 0.0005 tBNB, receipt `0x6de733bb…0500`). **CHECK RECEIPT**
+  by B then by A decrypts the receipt: "receipt says 6.00 USDT actually
+  entered the pool — covers the 6.00 fill ✓" (chip `RECEIPT ✓ 6.00 USDT
+  IN ESCROW`). Switching wallets clears decrypted fills from memory by
+  design, so A re-ran REVEAL FILL (wallet permit only, no tx) before
+  checking. Both `confirmSettlement` (B tx
+  `0x43c61f5abfa62c8a509aad1e8d61866727072efd9ddfc014cd4e6ad26064ba1e`,
+  block 150485289; A tx
+  `0x1269f4c12a5c519df5aee0d6ad3bed358b45b18d9c59353fb22c3a9bd280b176`,
+  block 150485447, which also emitted `SettlementCompleted`) → the 60s
+  window had elapsed while the wallets switched (tape showed REFUND
+  AVAILABLE; release is gated on attestation, not the window) → A calls
+  **RELEASE FILL** (tx
+  `0x2318db44f8c32a57ca0ff40357c007e2bf98af7c98be036deed831fc325f7aba`,
+  block 150485478, status 1, gas 434,064 at 0.1 gwei; `SettlementReleased`
+  to = buyer A, bondTo = locker B) → chip `released · fill moved`. Read
+  back: `escrows(0)` state 3 (Released), receipt still
+  `0x6de733bb…0500`, `settlementComplete(0)` true; the seller's balance
+  moved by gas only, so the bond round-tripped. Observer view live: escrow
+  row `locker 0x32fC…3163 · released · receipt 0x6de733…`, the note
+  "public on lock: the locker address — in this demo only the seller
+  locks, so the seller role is public", quotes/matches as handles only,
+  and **ATTEMPT PUBLIC DECRYPT** → `✗ ACCESS DENIED … Public decryption
+  failed`. No app console errors; the only console noise is the test
+  harness itself (`Identifier '__$G' has already been declared` — the
+  ethers UMD script re-injected on harness wallet swaps), not app code.
 
 ## User experience
 
