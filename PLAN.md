@@ -1,6 +1,6 @@
 # PLAN — Zaku (BNB Privacy Hackathon)
 
-**Zaku** — *the dark pool for naira/USDT traders.* Sealed quotes in, fill price out.
+**Zaku** — *private RFQ for naira/USDT P2P desks.* Sealed quotes in, one number out.
 Nobody sees your book.
 
 **Track:** Zama — Confidential Onchain Finance ($10,000 cUSDT)
@@ -30,7 +30,7 @@ anyone who shows their hand.
 
 ## The build
 
-A **bilateral dark pool**: sealed two-sided quotes in, one number out.
+A **private RFQ pool**: sealed two-sided quotes in, one number out.
 
 1. **Quote (sealed):** trader A submits an encrypted price (and side/size
    as encrypted state) for the naira/USDT pair. Trader B submits theirs.
@@ -49,7 +49,7 @@ behind — submits encrypted inputs, watches for match verdicts, reports
 *"filled at X"* to its owner only. The agent never needs the counterparty's
 number, and the chain never publishes either.
 
-**One-line pitch:** *The dark pool where your book stays yours — sealed
+**One-line pitch:** *The private RFQ where your book stays yours — sealed
 quotes, encrypted matching, one number revealed: the fill.*
 
 **Scope discipline:** bilateral matching ONLY — two quotes, one verdict.
@@ -112,7 +112,7 @@ Dec 15): *"1-cent change voids approval."*
 
 ## Why confidentiality is essential (the track's key question)
 
-Remove FHE and Zaku collapses: a "dark pool" with public quotes is just an
+Remove FHE and Zaku collapses: a "private pool" with public quotes is just an
 order book, and a private quote table with public settlement amounts leaks
 the trade on the fill block. Encryption is load-bearing at **both** ends —
 quote and size. That's the "essential, not bolted-on" test, answered.
@@ -250,6 +250,31 @@ cite in "mainnet readiness", do not deploy to it.
 
 Done so far (all before the Dec 24 window):
 
+- **V7 DEPLOYED (2026-12-25) — second judge-style review fixes:** contract:
+  `reveal()` reverts `Inactive` if either quote is cancelled and `Expired`
+  after either quote's expiry (consent dies with the quote:
+  `test_revealRevertsAfterQuoteCancelled`, `test_revealRevertsAfterQuoteExpiry`);
+  global `activeEscrow` / `EscrowBusy` serial slot removed — every match
+  owns its own escrow (`test_parallelEscrowsSettleIndependently`,
+  `test_terminalEscrowNeverRelocks`: a dispute or frozen timeout on one
+  match cannot block another). Demo: shield step wraps a fixed 1,000 USDC
+  constant (`SETTLE_SHIELD`), never the fill size; buyer's **CHECK RECEIPT**
+  decrypts the per-match receipt and warns do-not-pay / dispute when it is
+  below the fill; expired/cancelled matches show a closed state instead of
+  an OPEN button; observer view lists the locker/escrow row and states the
+  seller role is public at lock. Docs: README leads private RFQ with the
+  claim boundary, fraud-stats caveat and honest ⏳ desk validation; JUDGING
+  gained the review-fix table; THREAT-MODEL §4.8 / §5.3 / §6 updated.
+  Deployed chain 97 `ZakuPool` = `0x7516323744e2E542603b1d616750E1c9709deF33`
+  (deploy tx `0x3c891e65a68cb6a8f85561715f4debec65fec0be426c8729bf627a05be05d492`,
+  gas 3,295,980 at 0.1 gwei effective; arbiter = deployer, token
+  `0xbD875FBC6048461f703691793049Da082CeF9e78`, window 60s; supersedes v6
+  `0x1a28…`). Vercel production `VITE_ZAKU_ADDRESS` updated and redeployed
+  from repo root; live bundle verified serving the v7 address, no
+  `activeEscrow`, `CHECK RECEIPT` / `REVEAL FILL` present. Suites green:
+  **69 local + 7 fork = 76 total**, all green against the v7 source
+  (fork re-run 2026-12-25: 7/7). Remaining: live two-wallet v7 E2E
+  through the UI.
 - **V6 DEPLOYED + LIVE TWO-WALLET E2E (2026-12-22):** v6 live on chain
   97 at `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04` (supersedes v5
   `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5`; deploy gas 3,284,717,
@@ -291,7 +316,8 @@ Done so far (all before the Dec 24 window):
   contract, and `matched` is re-derived, so one quote can no longer open
   two full-size fills. `src/Counter.sol` + `test/Counter.t.sol` deleted
   (template leftover, audit finding). Serial slot kept as a
-  throughput/simplicity choice — the safety argument is the receipt.
+  throughput/simplicity choice in v6 — the safety argument is the receipt
+  (the slot was removed in v7, entry above).
   Suites green: **66 local + 7 fork = 73 total**; stale-match test
   renamed `test_staleMatchOverclaim_saturatesNeverUnderflows` →
   `test_staleMatchCappedToRemaining_neverOverClaims` (its old assertions
@@ -471,10 +497,12 @@ Done so far (all before the Dec 24 window):
   chainstack + quicknode faucets — both are JS apps with no open API.
   Manual captcha remains the one human step.
 
-Remaining in Phase 2: **tBNB drip → broadcast deploy → set
-`VITE_ZAKU_ADDRESS` → browser E2E with a real wallet** (seal → match →
-reveal → observer) → record demo/video material. Signed mandate (EIP-712
-agent binding) next after that, cut first if behind.
+Remaining for this submission: post the X thread Jan 10–15 (≤280 chars
+per post, draft in `docs/X-THREAD.md`) and add its URL as the 4th HackQuest
+link; desk interviews were dropped for this submission (roadmap 3, script
+kept in `docs/DESK-INTERVIEW.md`); live two-wallet E2E re-run on v7 through
+the demo UI is optional verification, not a blocker. Post-deadline roadmap
+lives in README.
 
 
 

@@ -42,7 +42,7 @@ contract Deploy is Script {
         pool = new ZakuPool(arbiter, token, window);
         vm.stopBroadcast();
 
-        console2.log("ZakuPool v6:", address(pool));
+        console2.log("ZakuPool v7:", address(pool));
         console2.log("  arbiter:  ", arbiter);
         console2.log("  token:    ", token);
         console2.log("  window s: ", uint256(window));

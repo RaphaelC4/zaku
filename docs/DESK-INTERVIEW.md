@@ -13,7 +13,7 @@ each. Nothing is claimed as validated until this runs — README's
 
 ## Show (3 min) — the 60-second story
 
-1. "Zaku is a dark pool for naira/USDT P2P: your price and size are
+1. "Zaku is a private RFQ pool for naira/USDT P2P: your price and size are
    encrypted on-chain until **both** sides agree to open a match."
 2. Run one flow live: they seal a BUY, you seal a SELL → **MATCH ON
    CIPHERTEXT** → both **OPEN** → **REVEAL** → the fill shows for the

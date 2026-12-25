@@ -75,6 +75,15 @@ Honesty beat — judges should know we counted:
    operands (ciphertext carries no structure).
 7. **Correlation** — an observer who sees two addresses interact twice may
    infer a relationship. Cover traffic is out of scope for this hackathon.
+8. **Locker address at settlement (v7, demo-specific role leak)** —
+   `SettlementLocked(matchId, locker)` names the address that posted the
+   lock (and the bond). Addresses are already public (§4.1), and the
+   contract cannot tell which maker is the seller (sides are encrypted);
+   in this demo only the seller locks, so an observer learns that the
+   locker is the seller of that match. No encrypted term — side of the
+   other party, price, size, verdict, fill — is revealed by the lock.
+   The demo's observer view shows the same escrow row (locker, state,
+   receipt handle) and states this role exposure in plain words.
 
 ## 5. MEV & front-running
 
@@ -188,6 +197,12 @@ pair **only when both makers call `reveal(matchId)`**:
   the caller chose to reveal, nothing decrypts;
 - second `reveal` — grants verdict + fill to both makers, consumes the
   encrypted `remaining` size (saturating), emits `MatchOpened`.
+- **v7 — consent dies with the quote.** `reveal()` reverts `Inactive` if
+  either quote was cancelled and `Expired` once either quote's expiry has
+  passed, so a first reveal cannot be held open until the price suits the
+  first opener. Tested: `test_revealRevertsAfterQuoteCancelled`,
+  `test_revealRevertsAfterQuoteExpiry`. The demo tape renders a
+  cancelled/expired match as closed with no OPEN button.
 
 An attacker can still force-match anything — but learns **nothing**, not
 even the side, and the victim's quote survives untouched. The victim sees
@@ -253,7 +268,7 @@ leaks nothing — and a batch whose every pair is one maker reverts
 `SelfMatch`. Batch-specific residual: `MatchCreated` spam gets cheaper
 per pair (one tx, up to 15 pairs), inheriting the same gas-funded tape
 pollution already noted in §5.2e. Tested by `test/ZakuBatch.t.sol`
-(14 tests), worst case sized against the local 20M HCU per-tx cap.
+(15 tests), worst case sized against the local 20M HCU per-tx cap.
 
 ### 5.4 Claims table
 
@@ -266,7 +281,7 @@ pollution already noted in §5.2e. Tested by `test/ZakuBatch.t.sol`
 | "No MEV exists" | ❌ **not claimed** — ordering griefing and post-fill reaction documented above |
 | "Private mempool / no tx observation" | ❌ **not claimed** — out of scope on BSC testnet |
 
-## 6. Settlement (must not re-leak, must not be grabbable) — [DONE v6]
+## 6. Settlement (must not re-leak, must not be grabbable) — [DONE v7]
 
 Hiding the quote but settling on a plain ERC-20 transfers a public amount —
 the trade re-leaks on the fill block. And letting the seller move the fill
@@ -274,7 +289,9 @@ on a manual action means the buyer is protected by nothing but goodwill.
 v5 fixed both by holding the crypto side in the pool; v6 makes that hold
 **atomic and receipt-attributed** — the pool pulls the fill inside the lock
 transaction itself, and everything downstream spends what actually arrived.
-It still never becomes a plaintext.
+v7 makes every match's escrow independent (no global serial slot) and
+stops a cancelled or expired quote from holding reveal consent open. The
+settlement path still never becomes a plaintext.
 
 ### 6.1 The confidential path (proven on the live stack)
 
@@ -293,9 +310,20 @@ It still never becomes a plaintext.
   no manual ACL grant on the fill — the pull re-grants the fill handle to
   the token itself, inside the transaction.
 - The pull returns the handle of **what actually moved** (the wrapper's
-  `select(sufficient, amount, 0)`), stored as `escrows[matchId].receipt`.
-  Both makers are `FHE.allow`ed on the receipt at lock, so the buyer
-  checks it against the fill before paying fiat.
+  `select(sufficient, amount, 0)` — the full amount or zero, never a
+  partial), stored as `escrows[matchId].receipt`. Both makers are
+  `FHE.allow`ed on the receipt at lock. In the demo the buyer's **CHECK
+  RECEIPT** button decrypts it (`revealReceipt`) and compares the amount
+  with the revealed fill before paying naira: a receipt below the fill
+  shows `RECEIPT X < FILL — do not pay naira, dispute`.
+- **Fixed-denomination demo shield (v7).** The demo's shield step
+  mints/approves/wraps a fixed **1,000 USDC** constant (`SETTLE_SHIELD`
+  in `demo/src/zaku.ts`) — the same plaintext amount for every trade, never
+  the fill size — so the shield transactions cannot leak the trade size.
+  The pool still pulls only the encrypted fill from that balance inside
+  `lockSettlement`. Honest limit of the demo: a fill above 1,000 USDC (or
+  any shortfall) pulls a zero receipt, and CHECK RECEIPT surfaces the
+  shortfall so the buyer disputes instead of paying.
 - Gotcha recorded for implementers: `confidentialTransfer` /
   `confidentialTransferFrom` return a **handle** (the transferred amount
   ciphertext), not a `bool`. An interface declaring `returns (bool)` passes
@@ -340,7 +368,7 @@ before the v6 redeploy), which logged on-chain:
 
 In both cases the escrow then resolved through the normal flow
 (attest → release): the receipt spend moved **nothing**, no value was
-minted, the bond round-tripped to the locker, and the serial slot freed —
+minted, the bond round-tripped to the locker, and the escrow closed —
 with no arbiter involvement. The local mock mirrors this exact `_update`
 (saturating decrease, persistent grants on the transferred handle); the one
 documented divergence (a never-held address materializes a zero handle
@@ -355,24 +383,32 @@ Why that is still safe, precisely:
   zero; no escrow can ever spend another's in-flight deposit. (On v5 it
   could: the audit's finding 1, reproduced against the old code before
   the fix.)
-- **Serial escrow slot** (`activeEscrow = matchId + 1`, one live lock at
-  a time) is kept as a **throughput/simplicity choice**, not as the
-  safety argument — receipts are per-match since v6, so the safety
-  argument is the receipt itself. Parallel settlement would still need
-  window bookkeeping; not built.
-- **A zero-receipt lock self-resolves.** It occupies the slot only until
-  the parties act: both attest → release spends the zero receipt and
-  frees the slot; nobody acts → after `SETTLE_WINDOW` anyone calls
-  refund, same outcome. No arbiter, no freeze, no mint (all three
-  asserted locally in `ZakuAuditRegressionTest` and on the live stack in
-  the fork test above). Residual, stated: during the window the slot IS
-  occupied — the counterparty's protection is watching the receipt they
-  can both read (granted at lock) and disputing before the window ends,
-  exactly as for any lock. The demo uses a 60s window so this is
-  watchable; production would use 48–72h.
+- **Per-match escrow, no global slot (v7).** Every match owns its own
+  `escrows[matchId]` record — there is no `activeEscrow` / `EscrowBusy`
+  serial slot any more (v6 kept one as a throughput/simplicity choice; a
+  review showed two wallets could freeze the pool's other matches with a
+  dispute, so v7 removed it). A lock, dispute or frozen timeout on one
+  match touches nothing else: `test_parallelEscrowsSettleIndependently`
+  locks, attests and releases match 1 while match 0 stays disputed until
+  the arbiter rules, and `test_terminalEscrowNeverRelocks` shows a
+  terminal escrow (`Released` / `Refunded` / `Voided`) can never reopen.
+  A match with an existing record says `EscrowExists`; any other match
+  locks independently.
+- **A zero-receipt lock self-resolves.** It holds only its own escrow and
+  bond until the parties act: both attest → release spends the zero
+  receipt and closes the escrow; nobody acts → after `SETTLE_WINDOW`
+  anyone calls refund, same outcome. No arbiter, no freeze, no mint (all
+  three asserted locally in `ZakuAuditRegressionTest` and on the live
+  stack in the fork test above), and other matches keep settling (v7).
+  Residual, stated: during the window that match's bond is locked and its
+  fill not yet delivered — the counterparty's protection is watching the
+  receipt they can both read (granted at lock, surfaced by the demo's
+  CHECK RECEIPT) and disputing before the window ends, exactly as for any
+  lock. The demo uses a 60s window so this is watchable; production would
+  use 48–72h.
 - **`voidEscrow` is a safety net, not the only unblock.** It still
   exists for a lock the parties will not resolve: bond slashed to the
-  counterparty, slot reopens, no fill moves. **Voiding a lock whose
+  counterparty, that escrow closes, no fill moves. **Voiding a lock whose
   receipt is NOT zero would strand real tokens** — in that case the
   arbiter must `arbitrate` instead. That trusted-role mistake is stated
   plainly, not hidden (and `test_voidSlashesBondToCounterparty` runs it
@@ -394,10 +430,11 @@ Why that is still safe, precisely:
 - **Binary rulings only.** `arbitrate(matchId, bool)` sends the whole fill
   one way. A split ruling would require decrypting the fill to the arbiter,
   which this build does not do.
-- **State is written before any external call** in `_resolve`, and the
-  terminal transition clears the serial slot first — a re-entrant receiver
-  of the bond finds a closed escrow (`EscrowNotLocked`) and a busy slot
-  (`EscrowBusy`).
+- **State is written before any external call** in `_resolve`: the
+  escrow's terminal state (`Released` / `Refunded`) is set first, then
+  the fill moves, then the bond — a re-entrant receiver of either finds
+  that escrow closed (`EscrowNotLocked`) and cannot re-enter. No other
+  match's escrow is touched.
 - The contract **never auto-fires** anything: refund and release are
   permissionless calls, not timers.
 
@@ -412,9 +449,17 @@ Why that is still safe, precisely:
   footing: the receipt is granted to both makers AT LOCK, so the buyer
   reads exactly what arrived before paying fiat, and disputes if it came
   up short. What remains unverifiable on any chain is the NGN leg itself.
-- **One escrow at a time** — throughput, not safety: receipts are
-  per-match since v6, so parallel settlement is a bookkeeping choice
-  (multiple live windows), deliberately not built for this demo.
+- **Parallel per-match escrows (v7)** — each match settles on its own
+  window; a dispute freezes only that match's timeout. There is no
+  pool-wide lock slot to grief. `lockSettlement` still requires both
+  makers to have opened the match, and a match with any existing escrow
+  record (`Released` / `Refunded` / `Voided` included) never reopens.
+- **Demo fixed shield limit** — the demo shields 1,000 USDC regardless of
+  trade size (so the shield cannot leak size), so a fill above 1,000 USDC
+  pulls a zero receipt; the buyer's CHECK RECEIPT surfaces the shortfall
+  before naira changes hands. A production deployment picks a shield
+  denomination/range that covers its expected tickets — a demo parameter,
+  not a protocol limit. The NGN leg still has no on-chain verification.
 
 ## 7. Agent path (prompt-injection defense) — [DONE]
 

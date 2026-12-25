@@ -5,6 +5,8 @@ Spine: documented failure → controlled comparison → precise claim.
 Revised 2026-12-24 against a 5-point review: side-by-side quote (1),
 observer fails to decrypt (2), settlement with/without escrow (3),
 remaining leakage named (4), "private RFQ" lead (5).
+2026-12-25: post 8 names the locker-role leak; post 10 counts → 76/76
+(69 local + 7 fork); v7 (reveal expiry/cancel guard, parallel escrows).
 Every number below is already public in `README.md` §Market &
 validation — nothing is asserted here that the repo doesn't cite.
 
@@ -83,7 +85,7 @@ Same naira transfer. Only one rail holds anything back.
 
 What still leaks — stated in our threat model:
 
-• participant addresses
+• participant addresses (and who locked — the seller, in our demo)
 • that a quote or match exists, and when
 • cancellation and gas
 
@@ -102,11 +104,11 @@ It does NOT eliminate payment fraud — no contract can see a bank transfer. The
 
 Proof, not slides:
 
-• 73/73 tests — 7 fork tests on the live testnet FHEVM stack
-• two-wallet E2E, chain 97: seal → match → reveal → atomic lock → release
-• 5 audit findings reproduced as exploits, fixed in v6
+• 76/76 tests — 69 local + 7 fork on the live testnet
+• two-wallet E2E, chain 97: seal → match → reveal → lock → release
+• 5 audit exploits fixed in v6; v7 adds reveal expiry + parallel escrows
 
-Live today: sealed quotes, matching, escrow. RFQ desk UX: roadmap.
+Live: sealed quotes, matching, escrow. RFQ desk UX: roadmap.
 
 ### 11/11
 
@@ -137,7 +139,8 @@ Testnet only — no real funds.
 - Claim boundary from review finding: **reduces quote leakage + adds
   enforceable settlement mechanics** — never "eliminates fraud".
 - Remaining leakage is named, not hidden (post 8) — matches JUDGING
-  gap row "Metadata public" and THREAT-MODEL §5.1.
+  gap row "Metadata public" and THREAT-MODEL §4 (incl. §4.8: in the demo
+  only the seller locks, so the locker's seller role is public at lock).
 - Testnet only, stated in post 11.
 
 ## Posting checklist
@@ -147,6 +150,6 @@ Testnet only — no real funds.
 - [ ] Pin post 1 to profile
 - [ ] Add the thread URL to the submission form (4th link)
 - [ ] Optional: pinned comment under the video → thread (the demo
-      banner already carries the v4↔v6 note)
+      banner already carries the v4↔v7 note)
 - [ ] Optional: adapt the same spine into an article (same three
       sections: failure → comparison → claim)

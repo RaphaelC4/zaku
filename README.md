@@ -12,11 +12,15 @@ Sealed quotes in. One number out. Nobody sees your book.
 their quoted liquidity exposed.**
 
 Nigerian P2P traders quote on public order books, where visible size gets
-hunted — scammers target it, competitors undercut it. Zaku is a bilateral
-dark pool: side, price and size are **FHE-encrypted in the browser** before
+hunted — scammers target it, competitors undercut it. Zaku is a **private
+RFQ pool**: side, price and size are **FHE-encrypted in the browser** before
 they touch the chain, the match check runs entirely on ciphertext, and the
 only values ever decrypted are the match verdict, fill price and fill size
 — only after both counterparties open the match, to those two, nobody else.
+
+**Claim boundary:** Zaku reduces quote leakage and adds enforceable
+settlement mechanics — it does not eliminate fraud. The NGN leg happens in
+a bank app and is attested on-chain, never verified by the contract.
 
 ## How it works
 
@@ -42,8 +46,11 @@ maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
   first call only records intent; the second grants the pair the verdict
   and fill — `FHE.allow` in `reveal()` for exactly the two makers, never
   `makePubliclyDecryptable` on fill data. A forced match by a stranger
-  learns nothing (see [THREAT-MODEL §5.3](docs/THREAT-MODEL.md)). Third-
-  party decrypt is tested (and denied).
+  learns nothing (see [THREAT-MODEL §5.3](docs/THREAT-MODEL.md)). Consent
+  expires with the quote: since v7 `reveal()` reverts `Inactive` if either
+  quote was cancelled and `Expired` after either quote's expiry, so a
+  first opener cannot wait days for the second consent. Third-party
+  decrypt is tested (and denied).
 - **Settle**: the seller approves the pool as token operator once
   (`setOperator`, gated client-side on `isOperator`), then
   `lockSettlement{value: LOCK_BOND}` **pulls the fill into the escrow in
@@ -52,7 +59,12 @@ maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
   returned handle is the per-match escrow receipt; the fill moves again
   only on release (both `confirmSettlement` attestations), a timeout
   refund, or an arbiter ruling. Proven end-to-end on the live stack
-  (`test_escrowLockAndReleaseOnLiveStack`: buyer=6, seller=94).
+  (`test_escrowLockAndReleaseOnLiveStack`: buyer=6, seller=94). Each
+  match has its own escrow (v7: no global serial slot), so a lock,
+  dispute or frozen timeout on one match cannot block another. The demo
+  shield step wraps a fixed 1,000 USDC constant (never the fill size),
+  and the buyer's **CHECK RECEIPT** button decrypts the escrow receipt to
+  compare what actually moved against the fill before paying NGN.
 - **Delegate**: an agent can relay a quote the maker signed — see
   [Agent delegation](#agent-delegation-signed-mandate) below.
 
@@ -108,8 +120,8 @@ maker signs the mandate in-wallet, the agent wallet relays it via
 | Path | What |
 |---|---|
 | `src/ZakuPool.sol` | the pool: sealed quotes, ciphertext matching, selective fill reveal, settlement escrow |
-| `test/ZakuPool.t.sol` | 26 local tests (zero network) |
-| `test/ZakuEscrow.t.sol` | 12 local tests over the escrow state machine (release / refund / dispute / arbiter / void) |
+| `test/ZakuPool.t.sol` | 28 local tests (zero network) |
+| `test/ZakuEscrow.t.sol` | 13 local tests over the escrow state machine (release / refund / dispute / arbiter / void / parallel escrows) |
 | `test/ZakuAuditExploits.t.sol` | 5 regression tests — every 2026-12-22 audit finding reproduced against the old code, now asserting the v6 fix |
 | `test/mocks/ConfidentialTokenMock.sol` | ERC-7984 mirror for the local escrow tests (saturating `_update`, operator model; balances stay ciphertext) |
 | `test/ZakuPoolFork.t.sol` | full-flow E2E against the **live BSC testnet FHEVM stack** (fork) |
@@ -133,15 +145,17 @@ maker signs the mandate in-wallet, the agent wallet relays it via
 forge test
 ```
 
-- Local suites run with **zero network** (66 tests across 5 suites).
+- Local suites run with **zero network** (69 tests across 5 suites).
 - `ZakuBatch` covers `batchCross` (15 tests): pair loop, running
   remaining (no over-fill), `MAX_BATCH` cap sized against the local HCU
   cap, all-or-nothing validation, consent-gating per resulting match.
-- `ZakuEscrow` covers the v6 settlement escrow end to end (12 tests):
+- `ZakuEscrow` covers the v6 settlement escrow end to end (13 tests):
   the atomic pull and its readable receipt, both-attestation release,
-  the refund window and its two claim guards,
-  dispute freezing the timeout, arbiter release/refund/void, and the
-  serial escrow slot's lifecycle.
+  the refund window and its two claim guards, dispute freezing the
+  timeout, arbiter release/refund/void, and v7 parallel escrows (a
+  dispute on one match leaves other matches able to lock and settle).
+- `ZakuPool` covers consent-gated reveal including v7 quote cancellation
+  and expiry (`reveal` reverts `Inactive` / `Expired`).
 - `ZakuAuditExploits` (5 tests) replays every finding of the
   2026-12-22 external audit as a regression: fake-lock theft, tokenless
   lock freeze/mint, midpoint overflow, and the cross-match over-fill —
@@ -175,16 +189,26 @@ The **60s window is a demo value** so the refund path is watchable live;
 a production deployment would use 48–72h. `ZamaBscConfig` still resolves
 the FHEVM stack from `block.chainid` in the base constructor.
 
-**Deployed 2026-12-22 (v6, audit remediation — atomic pull-lock):**
-`ZakuPool` = `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04` (BSC testnet,
-chain 97) — everything from v5 plus: `lockSettlement` now **pulls the
-fill atomically** (`setOperator` once, then `confidentialTransferFrom`
-in the same tx as the bond) and stores the pull's returned handle as
-the per-match escrow receipt, which release/refund spend — a fake lock
-moves nothing and resolves through the normal window; the price is
-clamped at submit (`MAX_PRICE`), and a match's fill is capped to both
-quotes' current remaining at open. Deploy gas 3,284,717
-(`--legacy --gas-price 3000000000`).
+**Deployed 2026-12-25 (v7, review fixes — parallel escrows + consent
+expiry/cancel guard):**
+`ZakuPool` = `0x7516323744e2E542603b1d616750E1c9709deF33` (BSC testnet,
+chain 97) — everything from v6 plus: `reveal()` now reverts `Inactive`
+when either quote was cancelled or `Expired` after either quote's expiry
+(first-opener consent cannot be held open); the global `activeEscrow`
+serial slot and `EscrowBusy` guard are removed, so every match holds its
+own independent escrow; the deploy log label is v7. Deploy gas
+**3,295,980** at **0.1 gwei** effective (`--legacy --gas-price 3000000000`).
+Demo-side fixes shipped with it: the shield wraps a fixed 1,000 USDC
+constant (never the fill size), the buyer can `CHECK RECEIPT` before
+paying NGN (short receipt → do not pay, dispute), and expired/cancelled
+matches show a closed state instead of an OPEN button.
+
+**v6 (superseded, 2026-12-22 — atomic pull-lock):**
+`ZakuPool` = `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04` — `lockSettlement`
+pulled the fill atomically via `confidentialTransferFrom` with the bond
+and stored the pull's returned handle as the per-match escrow receipt;
+`MAX_PRICE` clamp at submit and cross-match fill cap at open. Deploy gas
+3,284,717.
 
 v5 `0x47C5fA48c09d1Ec438C7F55DDA5BC3369C78aAc5` (settlement escrow +
 arbiter), v4 `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` (settlement attestation
@@ -193,7 +217,8 @@ arbiter), v4 `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` (settlement attestatio
 `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` remain on-chain,
 superseded. Broadcast note: EIP-1559 txs sat unmined in the
 public mempool; `--legacy --gas-price 3000000000` includes immediately
-(v5: 3,186,176 gas at 0.05 gwei effective; v4: 2,370,274 gas at 0.1 gwei;
+(v7: 3,295,980 gas at 0.1 gwei effective; v6: 3,284,717 gas at 0.1 gwei;
+v5: 3,186,176 gas at 0.05 gwei effective; v4: 2,370,274 gas at 0.1 gwei;
 v3: 2,135,181 gas).
 
 ## Demo
@@ -215,10 +240,17 @@ Flow: connect wallet (chain 97 auto-switch) → **seal a quote** (FHE WASM
 encryption happens in your browser) → **match on ciphertext** → **open the
 match** (both makers consent; nothing decrypts until the second one) →
 **reveal** your fill (wallet signs an EIP-712 decryption permit on first use) →
-**settle** (seller: shield → one ACL grant → `confidentialTransfer`, the
-amount never appears in calldata) → **observer view** shows exactly what
-everyone else sees: addresses, timing, handles — and an
-`ATTEMPT PUBLIC DECRYPT` button that is *supposed* to fail.
+**settle** (seller: shield a fixed 1,000 USDC constant into an encrypted
+balance, approve the pool once as operator, `lockSettlement` pulls the
+encrypted fill — the fill amount never appears in calldata; both makers can
+**CHECK RECEIPT** to see what actually moved and compare it with the fill
+before paying NGN; then release on mutual attestation, timeout refund, or
+dispute → arbiter ruling) → **observer view** shows exactly what
+everyone else sees: addresses, timing, handles, and on lock the escrow row
+(locker address, state, receipt handle). In this demo only the seller
+locks, so the seller role becomes public at lock — addresses were already
+public; no encrypted term is revealed. The observer `ATTEMPT PUBLIC
+DECRYPT` button is *supposed* to fail.
 Optional **step 5 — agent relay**: the maker signs an EIP-712 mandate over
 the sealed handles, then a second wallet relays it on-chain as
 `submitQuoteFor` (the demo's "USE MY ADDRESS" lets one wallet do both).
@@ -243,10 +275,14 @@ the sealed handles, then a second wallet relays it on-chain as
   the other side of the book, not read in a report.
 
 **Validation status (honest):** problem ✅ (citations + first-hand
-experience) · solution ✅ (73 tests, two-wallet E2E, live testnet demo) ·
-desk demand ⏳ **not yet measured** — we claim no interviews we didn't
-do; the post-hackathon step is running the live demo with real desks and
-recording what they actually say.
+experience) · solution ✅ (76 tests: 69 local + 7 fork, two-wallet E2E,
+live testnet demo) · desk demand ⏳ **not yet measured** — we claim no
+interviews we didn't do; the post-hackathon step is running the live demo
+with real desks and recording what they actually say. The fraud figures
+(fake screenshots, short payments) document the harm in P2P trade
+generally; they do not by themselves prove that visible quotes cause it —
+that link is the founder's first-hand trading experience and the stated
+design rationale, not a measured causal result.
 
 ## Scope (honest)
 
@@ -264,8 +300,10 @@ recording what they actually say.
   the naira/USDT rate is the quoted term; the stablecoin leg uses the
   confidential token that actually exists on testnet.
 - Public by design: participant addresses, quote/match existence and timing,
-  cancellation, gas. See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for
-  the full leak inventory including MEV limits.
+  cancellation, gas. On lock the locker address is public; in the demo only
+  the seller locks, so the seller role is public too (addresses were never
+  encrypted). See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for the full
+  leak inventory including MEV limits.
 - The arbiter is a **single known operator** (the deployer) — fine for
   testnet, not for mainnet: the post-hackathon step is a multi-sig or
   arbiter committee before any real value touches the pool (roadmap 4).
@@ -276,20 +314,23 @@ Honest order of what comes next — items 1–2 shipped (what shipped is
 marked; what remains is stated):
 
 1. **Gate token release on the settlement attestation** — SHIPPED in v5,
-   hardened to **v6**: the confidential fill is held by the pool
-   (`lockSettlement` now **pulls** it in the same transaction as the
+   hardened to **v6/v7**: the confidential fill is held by the pool
+   (`lockSettlement` **pulls** it in the same transaction as the
    `0.0005 tBNB` bond, storing the pull's returned handle as the
    per-match receipt) and moves again only on `releaseSettlement` (both
    `confirmSettlement` attestations — spending the receipt), a timeout
-   `refundSettlement`, or a
-   binary arbiter ruling (`arbitrate`); `disputeSettlement` freezes the
-   timeout. What is honestly NOT solved: the wrapper saturates instead
-   of reverting on a short balance (observed live — a zero-receipt lock
-   resolves through the normal window without the arbiter, but occupies
-   the serial one-live-lock slot until it does), the escrow slot is
-   serial (one live lock — throughput, not safety), and the arbiter is a
-   trusted role (voiding a non-zero receipt would strand it) —
-   [THREAT-MODEL §6](docs/THREAT-MODEL.md).
+   `refundSettlement`, or a binary arbiter ruling (`arbitrate`);
+   `disputeSettlement` freezes the timeout for that match only. Since v7
+   each match has its own escrow (a dispute on one cannot freeze another),
+   and `reveal()` refuses cancelled/expired quotes. The demo shield is a
+   fixed 1,000 USDC constant, and the buyer checks the receipt against the
+   fill before paying. What is honestly NOT solved: the wrapper saturates
+   instead of reverting on a short balance (observed live — a zero-receipt
+   lock resolves through the normal window without the arbiter), a demo
+   fill above the 1,000 USDC shield comes up short (the receipt check
+   surfaces it so the buyer disputes instead of paying), the NGN leg is
+   attested not verified, and the arbiter is a trusted role (voiding a
+   non-zero receipt would strand it) — [THREAT-MODEL §6](docs/THREAT-MODEL.md).
 2. **Stake-based matching economics** — v4 shipped a rate limit (one
    match attempt per address per 15s on both match paths,
    THREAT-MODEL §5.2e); what remains is making spam *expensive*
