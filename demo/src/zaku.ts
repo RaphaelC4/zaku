@@ -118,8 +118,8 @@ export const ZAKU_ABI = [
   // the fill atomically (confidentialTransferFrom) and posts the bond,
   // then it moves again only on release (both attestations, spending the
   // per-match receipt), a timeout refund, a dispute + arbiter ruling, or
-  // a void (bond slashed). One live lock at a time (serial slot
-  // `activeEscrow`).
+  // a void (bond slashed). Each match has its own escrow (v7: no global
+  // serial slot — a dispute on one match cannot freeze another).
   {
     type: "function",
     name: "lockSettlement",
@@ -177,13 +177,6 @@ export const ZAKU_ABI = [
       { name: "state", type: "uint8" },
       { name: "receipt", type: "bytes32" },
     ],
-  },
-  {
-    type: "function",
-    name: "activeEscrow",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [{ name: "", type: "uint256" }],
   },
   {
     type: "function",
@@ -411,7 +404,6 @@ export interface PoolConfig {
   arbiter: `0x${string}`;
   settleWindow: bigint;
   lockBond: bigint;
-  activeEscrow: number;
 }
 
 // --- operations -------------------------------------------------------------
@@ -718,6 +710,23 @@ export async function revealFill(session: Session, m: MatchRow): Promise<FillRev
 }
 
 /**
+ * User-decrypt the escrow receipt as a maker: the amount the lock's pull
+ * ACTUALLY moved into the pool (both makers are ACL-allowed on it at lock
+ * time). The buyer checks this against the revealed fill BEFORE paying
+ * naira; a receipt below the fill is a short lock — dispute, do not pay.
+ */
+export async function revealReceipt(session: Session, receipt: `0x${string}`): Promise<bigint> {
+  const decrypted = await session.sdk.decryption.decryptValues([
+    { encryptedValue: receipt, contractAddress: ZAKU_ADDRESS },
+  ]);
+  const raw = decrypted[receipt];
+  if (raw === undefined) {
+    throw new Error("relayer returned no cleartext for the escrow receipt");
+  }
+  return BigInt(raw as bigint);
+}
+
+/**
  * Wait for a tx to be mined AND succeed. viem's `waitForTransactionReceipt`
  * resolves on reverted txs too, so every success narration must go through
  * this: a revert throws here and lands in the caller's error log instead of
@@ -733,12 +742,22 @@ export async function waitOk(session: Session, hash: `0x${string}`): Promise<voi
 }
 
 /**
- * Settlement shield (seller-side, v6 lock step 0 — three txs):
- *   mint + approve + wrap  → seller holds an encrypted balance ≥ fillSize
- * The fill itself moves inside `lockSettlement` (the pool pulls it);
- * no plaintext amount appears anywhere.
+ * Fixed demo shield denomination: 1,000 USDC (6 decimals). The shield
+ * step mints/approves/wraps THIS CONSTANT regardless of the trade, so
+ * the plaintext token amounts on-chain never reveal the fill size (the
+ * earlier demo passed fillSize here — a size leak). The pool pulls only
+ * the encrypted fill from the resulting balance.
  */
-export async function shieldForSettlement(session: Session, amount: bigint): Promise<void> {
+export const SETTLE_SHIELD = 1_000_000_000n;
+
+/**
+ * Settlement shield (seller-side, v6 lock step 0 — three txs):
+ *   mint + approve + wrap  → seller holds a fixed encrypted balance
+ * The fill itself moves inside `lockSettlement` (the pool pulls it);
+ * no plaintext fill amount appears anywhere.
+ */
+export async function shieldForSettlement(session: Session): Promise<void> {
+  const amount = SETTLE_SHIELD;
   const approveTx = await session.walletClient.writeContract({
     address: USDC_ADDRESS,
     abi: USDC_ABI,
@@ -811,19 +830,17 @@ export async function readEscrow(session: Session, matchId: number): Promise<Esc
   return { matchId, locker: r[0], lockedAt: r[1], bond: r[2], state: Number(r[3]), receipt: r[4] };
 }
 
-/** Read the deployment parameters (arbiter, window, bond, slot). */
+/** Read the deployment parameters (arbiter, window, bond). */
 export async function readPoolConfig(src: { publicClient: PublicClient }): Promise<PoolConfig> {
-  const [arbiter, settleWindow, lockBond, activeEscrow] = await Promise.all([
+  const [arbiter, settleWindow, lockBond] = await Promise.all([
     src.publicClient.readContract({ address: ZAKU_ADDRESS, abi: ZAKU_ABI, functionName: "ARBITER" }),
     src.publicClient.readContract({ address: ZAKU_ADDRESS, abi: ZAKU_ABI, functionName: "SETTLE_WINDOW" }),
     src.publicClient.readContract({ address: ZAKU_ADDRESS, abi: ZAKU_ABI, functionName: "LOCK_BOND" }),
-    src.publicClient.readContract({ address: ZAKU_ADDRESS, abi: ZAKU_ABI, functionName: "activeEscrow" }),
   ]);
   return {
     arbiter: arbiter as `0x${string}`,
     settleWindow: settleWindow as bigint,
     lockBond: lockBond as bigint,
-    activeEscrow: Number(activeEscrow as bigint),
   };
 }
 

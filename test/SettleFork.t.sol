@@ -167,7 +167,11 @@ contract SettleForkTest is TestFhevm {
         // pull — visible as a persistent Allowed on the live ACL
         assertTrue(IACL(ACL).isAllowed(fillHandle, CUSDC), "pool granted the token inside the pull");
         assertEq(address(pool).balance, bond, "bond held by the pool");
-        assertEq(pool.activeEscrow(), 1, "serial slot taken (matchId + 1)");
+        assertEq(
+            decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(seller), CUSDC, sellerPk),
+            94,
+            "fill pulled by the pool"
+        );
 
         // Neither maker can take it alone: release needs both attestations.
         vm.prank(charlie);
@@ -188,7 +192,6 @@ contract SettleForkTest is TestFhevm {
         uint256 sellerLeft = decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(seller), CUSDC, sellerPk);
         assertEq(sellerLeft, 94, "seller balance decremented by exactly the fill");
         assertEq(address(pool).balance, 0, "bond returned to the locker");
-        assertEq(pool.activeEscrow(), 0, "serial slot freed");
     }
 
     /// @notice The arbiter path on the LIVE stack: a buyer who claims the
@@ -224,7 +227,6 @@ contract SettleForkTest is TestFhevm {
         uint256 buyerGot = decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(buyer), CUSDC, buyerPk);
         assertEq(buyerGot, 6, "arbiter released the fill to the counterparty");
         assertEq(address(pool).balance, 0, "bond returned to the locker");
-        assertEq(pool.activeEscrow(), 0, "serial slot freed");
     }
 
     function test_thirdPartyCannotSpendFill() public {
@@ -245,10 +247,10 @@ contract SettleForkTest is TestFhevm {
     ///         the fill, and a locker who has never held the token. The
     ///         wrapper must either reject the pull outright or saturate
     ///         it to a zero receipt — it must NEVER move someone else's
-    ///         tokens, mint value, or leave the serial slot frozen. Both
-    ///         outcomes are safe; this test records which one BSC
-    ///         testnet actually implements (console.log), so THREAT-MODEL
-    ///         6.2 can state it as observed, not assumed.
+    ///         tokens or mint value. Both outcomes are safe; this test
+    ///         records which one BSC testnet actually implements
+    ///         (console.log), so THREAT-MODEL 6.2 can state it as
+    ///         observed, not assumed.
     function test_auditFakeLockCannotStealOrFreezeOnLiveStack() public {
         _setup();
 
@@ -289,7 +291,6 @@ contract SettleForkTest is TestFhevm {
 
             (,,, ZakuPool.EscrowState st0,) = pool.escrows(0);
             assertEq(uint8(st0), uint8(ZakuPool.EscrowState.Released), "resolved without the arbiter");
-            assertEq(pool.activeEscrow(), 0, "slot freed - the pool cannot be frozen");
             assertEq(
                 decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(atkB), CUSDC, atkBPk),
                 0,
@@ -299,7 +300,6 @@ contract SettleForkTest is TestFhevm {
             // the wrapper rejected the pull outright: nothing was locked
             (,,, ZakuPool.EscrowState st0,) = pool.escrows(0);
             assertEq(uint8(st0), uint8(ZakuPool.EscrowState.None), "no escrow exists");
-            assertEq(pool.activeEscrow(), 0, "no slot was taken");
         }
         // in BOTH outcomes: no mint, and the bond came home
         assertEq(
@@ -342,7 +342,6 @@ contract SettleForkTest is TestFhevm {
 
             (,,, ZakuPool.EscrowState st1,) = pool.escrows(1);
             assertEq(uint8(st1), uint8(ZakuPool.EscrowState.Released), "resolved without the arbiter");
-            assertEq(pool.activeEscrow(), 0, "slot freed");
             assertEq(
                 decrypt(IConfidentialWrapper(CUSDC).confidentialBalanceOf(atkD), CUSDC, atkDPk),
                 0,
@@ -351,7 +350,6 @@ contract SettleForkTest is TestFhevm {
         } else {
             (,,, ZakuPool.EscrowState st1,) = pool.escrows(1);
             assertEq(uint8(st1), uint8(ZakuPool.EscrowState.None), "no escrow exists");
-            assertEq(pool.activeEscrow(), 0, "no slot was taken");
         }
         assertEq(atkC.balance, 1 ether, "bond round-tripped");
         assertEq(address(pool).balance, 0, "pool holds nothing");

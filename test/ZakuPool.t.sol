@@ -288,6 +288,42 @@ contract ZakuPoolTest is TestFhevm {
         pool.reveal(0);
     }
 
+    function test_revealRevertsAfterQuoteCancelled() public {
+        // v7: one maker opens, then cancels their quote — the consent dies
+        // with the quote, so the second maker can never complete the reveal.
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+
+        vm.prank(alice);
+        pool.reveal(0);
+        vm.prank(alice);
+        pool.cancelQuote(buyId);
+
+        vm.prank(bob);
+        vm.expectRevert(ZakuPool.Inactive.selector);
+        pool.reveal(0);
+        assertFalse(pool.revealed(0, bob), "bob's reveal not recorded");
+    }
+
+    function test_revealRevertsAfterQuoteExpiry() public {
+        // v7: a first reveal cannot sit pending until the price suits the
+        // first opener — after either quote expires, the second reveal
+        // reverts and nothing decrypts.
+        uint256 buyId = _submit(alice, true, 100, 10, 1 hours);
+        uint256 sellId = _submit(bob, false, 90, 6, 1 hours);
+        pool.matchQuotes(buyId, sellId);
+
+        vm.prank(alice);
+        pool.reveal(0);
+
+        vm.warp(block.timestamp + 1 hours + 1);
+        vm.prank(bob);
+        vm.expectRevert(ZakuPool.Expired.selector);
+        pool.reveal(0);
+        assertFalse(pool.revealed(0, bob), "bob's reveal not recorded");
+    }
+
     // --- remaining size: consumption / partial fills / inert consumed -------
 
     function test_consumedQuoteCannotMatchAgain() public {

@@ -19,7 +19,7 @@ interface IConfidentialToken {
     function confidentialTransferFrom(address from, address to, euint64 encryptedAmount) external returns (euint64);
 }
 
-/// @title ZakuPool — dark pool with sealed quotes (BSC testnet).
+/// @title ZakuPool — private RFQ pool with sealed quotes (BSC testnet).
 ///
 /// @notice Traders submit sealed quotes: side, price and size are all
 ///         FHE-encrypted. Quotes cross bilaterally (matchQuotes) or as a
@@ -108,24 +108,25 @@ contract ZakuPool is ZamaBscConfig {
     //
     //      The NGN leg is off-chain and unverifiable on any chain; what the
     //      chain CAN do is hold the crypto side so neither party can take it
-    //      alone. Flow (v6): the seller shields fillSize in their wallet and
-    //      approves this contract as token operator once (setOperator), then
-    //      calls lockSettlement with a bond — the pool PULLS the fill in the
-    //      same tx (confidentialTransferFrom) and stores the returned
-    //      handle as the escrow's receipt: exactly what actually moved, per
-    //      match. Release requires BOTH v4 attestations or an arbiter
-    //      ruling; the timeout refunds the locker unless the payer attested
-    //      (a money-claim freezes refund); a dispute freezes the timeout
-    //      until the arbiter rules.
+    //      alone. Flow (v6): the seller shields USDC into an encrypted
+    //      balance and approves this contract as token operator once
+    //      (setOperator), then calls lockSettlement with a bond — the pool
+    //      PULLS the fill in the same tx (confidentialTransferFrom) and
+    //      stores the returned handle as the escrow's receipt: exactly what
+    //      actually moved, per match. Release requires BOTH v4 attestations
+    //      or an arbiter ruling; the timeout refunds the locker unless the
+    //      payer attested (a money-claim freezes refund); a dispute freezes
+    //      the timeout until the arbiter rules.
     //
     //      Attribution is BY CONSTRUCTION, not by role (v6 replaced the
     //      arbiter-verified two-step lock):
     //      - the receipt is the pull's own return value: a locker with no
     //        balance pulls zero (the wrapper saturates instead of
     //        reverting), and release/refund spend the RECEIPT — so a fake
-    //        lock moves nothing and can never freeze the slot;
-    //      - the escrow slot stays SERIAL (one live lock) as a
-    //        throughput/simplicity choice, not as the safety argument;
+    //        lock moves nothing and can never freeze other escrows;
+    //      - each match has its OWN escrow (v7): a lock, dispute or
+    //        frozen timeout on one match touches nothing else, so a
+    //        two-wallet griefer cannot block the pool's other matches;
     //      - the arbiter still rules disputes and voids; rulings are
     //        binary (whole fill one way) — a split would require decrypting
     //        the fill to the arbiter, not in this build;
@@ -151,12 +152,6 @@ contract ZakuPool is ZamaBscConfig {
     ///      flattened (state as uint8, receipt as bytes32) — the demo
     ///      reads it directly.
     mapping(uint256 => Escrow) public escrows;
-
-    /// @dev Serial escrow slot: activeEscrow = matchId + 1 (0 = free).
-    ///      Receipts are per-match since v6 (the pull stores one), so
-    ///      this is throughput/simplicity — one live lock — not the
-    ///      safety argument (which is the receipt itself).
-    uint256 public activeEscrow;
 
     /// @dev Arbiter: rules disputes, voids fake locks. Trusted role —
     ///      liveness and honest ruling are assumed, stated openly.
@@ -240,7 +235,6 @@ contract ZakuPool is ZamaBscConfig {
     error InvalidConfig();
     error InvalidMatch();
     error EscrowExists();
-    error EscrowBusy();
     error EscrowNotActive();
     error EscrowNotLocked();
     error WindowNotExpired();
@@ -525,6 +519,12 @@ contract ZakuPool is ZamaBscConfig {
         Quote storage qa = _quotes[m.quoteA];
         Quote storage qb = _quotes[m.quoteB];
 
+        // v7: consent is only valid while both quotes are live. A cancelled
+        // or expired quote can no longer be completed by the second maker,
+        // so a first reveal cannot be held open until the price suits it.
+        if (!qa.active || !qb.active) revert Inactive();
+        if (block.timestamp > qa.expiry || block.timestamp > qb.expiry) revert Expired();
+
         bool isA = msg.sender == qa.maker;
         bool isB = msg.sender == qb.maker;
         if (!isA && !isB) revert NotMaker();
@@ -628,8 +628,8 @@ contract ZakuPool is ZamaBscConfig {
     //        arbitrate → Released | Refunded   (arbiter only, binary)
     //        void    → Voided    (arbiter: lock that pulled nothing)
     //
-    //      Terminal states never reopen; activeEscrow (the serial slot) is
-    //      cleared on every terminal transition.
+    //      Terminal states never reopen; each match has its own escrow, so
+    //      nothing about one match's lock, dispute or timeout touches another.
 
     /// @notice Post the lock bond and PULL the fill, atomically (v6).
     ///         The seller must have approved this contract as token
@@ -643,21 +643,19 @@ contract ZakuPool is ZamaBscConfig {
     ///         value (THREAT-MODEL §6.2).
     ///
     /// @dev    Guards, in order: exact bond, match exists, no escrow already
-    ///         on this match (so re-locking the same match says so, instead
-    ///         of masquerading as a busy slot), serial slot free, caller is
-    ///         one of the two makers, and both consented to open (only then
-    ///         does the capped fill handle exist — the second reveal clamps
-    ///         it). Sides are encrypted, so the contract cannot tell WHICH
-    ///         maker is the seller — the locker is whoever holds the crypto
-    ///         and pulls it. The wrapper saturates instead of reverting on
-    ///         a short balance: a locker with nothing pulls a zero receipt,
-    ///         which release/refund then spend harmlessly (moves nothing,
-    ///         never blocks the slot).
+    ///         on this match (so re-locking the same match says so), caller
+    ///         is one of the two makers, and both consented to open (only
+    ///         then does the capped fill handle exist — the second reveal
+    ///         clamps it). Sides are encrypted, so the contract cannot tell
+    ///         WHICH maker is the seller — the locker is whoever holds the
+    ///         crypto and pulls it. The wrapper saturates instead of
+    ///         reverting on a short balance: a locker with nothing pulls a
+    ///         zero receipt, which release/refund then spend harmlessly
+    ///         (moves nothing, closes only its own match).
     function lockSettlement(uint256 matchId) external payable {
         if (msg.value != LOCK_BOND) revert WrongBond();
         if (matchId >= _matches.length) revert InvalidMatch();
         if (escrows[matchId].state != EscrowState.None) revert EscrowExists();
-        if (activeEscrow != 0) revert EscrowBusy();
 
         (address makerA, address makerB) = _matchMakers(matchId);
         if (msg.sender != makerA && msg.sender != makerB) revert NotMaker();
@@ -686,7 +684,6 @@ contract ZakuPool is ZamaBscConfig {
         FHE.allow(receipt, makerA);
         FHE.allow(receipt, makerB);
 
-        activeEscrow = matchId + 1;
         emit SettlementLocked(matchId, msg.sender);
     }
 
@@ -742,7 +739,7 @@ contract ZakuPool is ZamaBscConfig {
     }
 
     /// @notice Arbiter verdict that the lock pulled nothing real: the
-    ///         bond is slashed to the counterparty and the slot reopens.
+    ///         bond is slashed to the counterparty and this match closes.
     ///
     /// @dev    Moves NO fill on purpose. With v6 a zero-receipt lock can
     ///         already resolve itself through release/refund (both spend
@@ -759,15 +756,14 @@ contract ZakuPool is ZamaBscConfig {
         address bondTo = _counterparty(matchId, e.locker);
         uint256 bond = e.bond;
         e.state = EscrowState.Voided;
-        activeEscrow = 0;
 
         _returnBond(bondTo, bond);
         emit SettlementVoided(matchId, bondTo);
     }
 
     /// @dev Terminal transition: state first, then the fill, then the bond
-    ///      — so a re-entrant receiver of either finds a closed escrow and
-    ///      a free slot it cannot re-enter (EscrowNotLocked / EscrowBusy).
+    ///      — so a re-entrant receiver of either finds the escrow closed
+    ///      (EscrowNotLocked) and cannot re-enter.
     function _resolve(uint256 matchId, bool refund) private {
         Escrow storage e = escrows[matchId];
         address locker = e.locker;
@@ -775,7 +771,6 @@ contract ZakuPool is ZamaBscConfig {
         uint256 bond = e.bond;
 
         e.state = refund ? EscrowState.Refunded : EscrowState.Released;
-        activeEscrow = 0;
 
         _sendFill(matchId, fillTo);
         _returnBond(locker, bond);

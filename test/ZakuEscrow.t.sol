@@ -143,7 +143,6 @@ contract ZakuEscrowTest is TestFhevm {
         assertEq(_sellerBal(), 94, "seller balance untouched by release");
         assertEq(address(pool).balance, 0, "bond returned to locker");
         assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Released), "terminal");
-        assertEq(pool.activeEscrow(), 0, "serial slot freed");
     }
 
     function test_releaseRequiresMutualAttestation() public {
@@ -209,11 +208,6 @@ contract ZakuEscrowTest is TestFhevm {
         vm.prank(seller);
         vm.expectRevert(ZakuPool.EscrowExists.selector);
         pool.lockSettlement{value: bond}(0);
-
-        // serial slot: a second live lock is refused while 0 is open
-        vm.prank(seller);
-        vm.expectRevert(ZakuPool.EscrowBusy.selector);
-        pool.lockSettlement{value: bond}(1);
     }
 
     // --- refund -------------------------------------------------------------
@@ -235,7 +229,6 @@ contract ZakuEscrowTest is TestFhevm {
         assertEq(seller.balance, sellerEthBefore + bond, "bond returned");
         assertEq(address(pool).balance, 0, "pool holds nothing");
         assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Refunded), "terminal");
-        assertEq(pool.activeEscrow(), 0, "serial slot freed");
     }
 
     function test_refundBlockedByCounterpartyClaim() public {
@@ -291,7 +284,6 @@ contract ZakuEscrowTest is TestFhevm {
         assertEq(_buyerBal(), 6, "arbiter released to the counterparty");
         assertEq(address(pool).balance, 0, "bond returned to locker");
         assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Released), "terminal");
-        assertEq(pool.activeEscrow(), 0, "serial slot freed");
     }
 
     function test_arbiterCanRefundWithoutDispute() public {
@@ -302,7 +294,6 @@ contract ZakuEscrowTest is TestFhevm {
 
         assertEq(_sellerBal(), 100, "fill back to the locker");
         assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Refunded), "terminal");
-        assertEq(pool.activeEscrow(), 0, "serial slot freed");
     }
 
     function test_onlyArbiterCanRule() public {
@@ -339,12 +330,50 @@ contract ZakuEscrowTest is TestFhevm {
         assertEq(address(pool).balance, 0, "pool holds nothing");
         assertEq(_sellerBal(), 94, "fill untouched by a void");
         assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Voided), "terminal");
-        assertEq(pool.activeEscrow(), 0, "serial slot freed");
     }
 
-    // --- serial slot lifecycle ---------------------------------------------
+    // --- parallel escrows (v7: no global slot) -------------------------------
 
-    function test_serialSlotFreesAfterTerminalState() public {
+    /// @dev A dispute on match 0 freezes ONLY match 0. Match 1 can lock,
+    ///      settle and release while match 0 stays disputed (the two-wallet
+    ///      grief from the review can no longer block the rest of the pool).
+    function test_parallelEscrowsSettleIndependently() public {
+        _trade();
+        _lock(0);
+
+        vm.prank(buyer);
+        pool.disputeSettlement(0);
+        vm.warp(block.timestamp + WINDOW);
+        vm.expectRevert(ZakuPool.EscrowNotLocked.selector);
+        pool.refundSettlement(0); // frozen: only the arbiter can end match 0
+
+        // second match locks and settles while match 0 is frozen
+        uint256 second = _secondMatch();
+        _open(second);
+        _lock(second);
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Disputed), "match 0 still frozen");
+        assertEq(uint8(_state(1)), uint8(ZakuPool.EscrowState.Locked), "match 1 locked in parallel");
+        assertEq(address(pool).balance, bond * 2, "both bonds held independently");
+
+        vm.prank(seller);
+        pool.confirmSettlement(1);
+        vm.prank(buyer);
+        pool.confirmSettlement(1);
+        vm.prank(charlie);
+        pool.releaseSettlement(1);
+
+        assertEq(_buyerBal(), 6, "match 1 released while match 0 is disputed");
+        assertEq(address(pool).balance, bond, "only match 0's bond remains");
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Disputed), "match 0 untouched");
+
+        // and the arbiter can still end match 0 on its own
+        pool.arbitrate(0, true);
+        assertEq(_buyerBal(), 12, "match 0 released by the arbiter");
+        assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Released), "match 0 terminal");
+        assertEq(address(pool).balance, 0, "all bonds returned");
+    }
+
+    function test_terminalEscrowNeverRelocks() public {
         _trade();
         _lock(0);
         vm.prank(seller);
@@ -357,10 +386,10 @@ contract ZakuEscrowTest is TestFhevm {
         uint256 second = _secondMatch();
         _open(second);
         _lock(second);
-        assertEq(pool.activeEscrow(), second + 1, "new lock owns the slot");
+        assertEq(uint8(_state(1)), uint8(ZakuPool.EscrowState.Locked), "new match locks");
         assertEq(uint8(_state(0)), uint8(ZakuPool.EscrowState.Released), "old escrow stays terminal");
 
-        // and the terminal match can never be locked again
+        // the terminal match can never be locked again
         vm.prank(seller);
         vm.expectRevert(ZakuPool.EscrowExists.selector);
         pool.lockSettlement{value: bond}(0);

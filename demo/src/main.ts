@@ -28,8 +28,10 @@ import {
   countQuotes,
   countMatches,
   revealFill,
+  revealReceipt,
   attemptObserverDecrypt,
   shieldForSettlement,
+  SETTLE_SHIELD,
   ensureOperator,
   waitOk,
   readEscrow,
@@ -48,9 +50,11 @@ import {
   type MandateBundle,
   type EscrowRow,
   type PoolConfig,
+  ESCROW_LABEL,
 } from "./zaku";
 
 const BUILD_ACCOUNT = "0x444aD85b5388fb5DF7fa0518d83b579fc7f162d9";
+const ZERO_HANDLE = `0x${"0".repeat(64)}` as `0x${string}`;
 
 // --- dom --------------------------------------------------------------------
 
@@ -149,6 +153,9 @@ let side: "BUY" | "SELL" = "BUY";
 let quotes: QuoteRow[] = [];
 let matches: MatchRow[] = [];
 const reveals = new Map<number, FillReveal>();
+// v7 buyer safety check: decrypted escrow receipt per match (what the
+// lock's pull actually moved; checked against the revealed fill)
+const receipts = new Map<number, bigint>();
 // consent-to-open state per match: [maker-of-quoteA opened, maker-of-quoteB opened]
 const opens = new Map<number, [boolean, boolean]>();
 // settlement attestation per match: [maker-of-quoteA confirmed, maker-of-quoteB confirmed]
@@ -446,6 +453,17 @@ function renderTape(): void {
       // which consent flag is mine (SelfMatch guarantees I'm on one side only)
       const mineOpen = party ? (isParty(qa) ? openA : openB) : false;
       const pair = `MATCH #${m.id} · Q#${m.quoteA} × Q#${m.quoteB}`;
+      // v7: consent dies with a cancelled or expired quote — the second
+      // maker's reveal would revert, so the tape says so instead of
+      // offering an OPEN button that cannot land.
+      const dead: "cancelled" | "expired" | "" =
+        !qa || !qb
+          ? ""
+          : !qa.active || !qb.active
+            ? "cancelled"
+            : Date.now() / 1000 > Number(qa.expiry) || Date.now() / 1000 > Number(qb.expiry)
+              ? "expired"
+              : "";
 
       let main: string;
       let cls = "tape-row";
@@ -460,6 +478,12 @@ function renderTape(): void {
       } else if (bothOpen) {
         cls += " filled";
         main = `<span class="tape-main">${pair} — <span class="tape-open">opened by both — ready to reveal</span></span>`;
+      } else if (dead === "cancelled") {
+        cls += " void";
+        main = `<span class="tape-main">${pair} — <span class="tape-void">a quote was cancelled — nothing to open</span></span>`;
+      } else if (dead === "expired") {
+        cls += " void";
+        main = `<span class="tape-main">${pair} — <span class="tape-void">a quote expired — reveal no longer possible</span></span>`;
       } else if (mineOpen) {
         main = `<span class="tape-main">${pair} — <span class="tape-wait">open requested — waiting for counterparty's consent</span></span>`;
       } else if (party) {
@@ -481,6 +505,24 @@ function renderTape(): void {
         // the counterparty is the NGN payer — their attestation blocks a refund
         const payerClaimed = mineIdx >= 0 ? conf[1 - mineIdx] : false;
         const left = windowLeft(e);
+
+        // v7 buyer safety check: both makers can decrypt the escrow receipt
+        // (what the lock's pull ACTUALLY moved). The buyer checks it against
+        // the fill BEFORE paying naira; a short receipt means dispute.
+        const rec = receipts.get(m.id);
+        if (e.state !== 0 && e.receipt !== ZERO_HANDLE) {
+          if (party && rec === undefined) {
+            actions.push(`<button class="btn btn-ghost" data-receipt="${m.id}">CHECK RECEIPT</button>`);
+          } else if (rec !== undefined) {
+            if (rec < rev.fillSize) {
+              actions.push(
+                `<span class="tape-void">RECEIPT ${fmtSize(rec)} USDT &lt; FILL ${fmtSize(rev.fillSize)} — short: do not pay naira, dispute</span>`,
+              );
+            } else {
+              actions.push(`<span class="tape-escrow e-locked">receipt ✓ ${fmtSize(rec)} USDT in escrow</span>`);
+            }
+          }
+        }
 
         if (!rev.matched) {
           // no fill crossed — nothing to hold in escrow
@@ -517,7 +559,7 @@ function renderTape(): void {
         }
       } else if (bothOpen) {
         actions.push(`<button class="btn btn-ghost" data-reveal="${m.id}">REVEAL FILL${party ? "" : " (you're not a party)"}</button>`);
-      } else if (party && !mineOpen) {
+      } else if (party && !mineOpen && !dead) {
         actions.push(`<button class="btn btn-ghost" data-open="${m.id}">OPEN MATCH</button>`);
       }
 
@@ -556,6 +598,9 @@ function renderTape(): void {
   });
   tapeList.querySelectorAll<HTMLButtonElement>("[data-confirm]").forEach((btn) => {
     btn.addEventListener("click", () => guard(() => onConfirm(Number(btn.dataset.confirm))));
+  });
+  tapeList.querySelectorAll<HTMLButtonElement>("[data-receipt]").forEach((btn) => {
+    btn.addEventListener("click", () => guard(() => onReceipt(Number(btn.dataset.receipt))));
   });
 }
 
@@ -596,14 +641,19 @@ function renderObserver(): void {
   }
   for (const m of matches) {
     const [openA, openB] = opens.get(m.id) ?? [false, false];
+    const e = escrowOf(m.id);
     lines.push(`MATCH #${m.id}`);
     lines.push(`  pair    Q#${m.quoteA} × Q#${m.quoteB}   ← "a match was attempted" is public`);
     lines.push(`  open    A:${openA} · B:${openB}   ← public consent flags (who asked to open)`);
     lines.push(`  verdict ${m.matched}   ← ciphertext, granted to the 2 makers only after BOTH open`);
     lines.push(`  fill    ${m.fillPrice} / ${m.fillSize}   ← ciphertext, granted to the 2 makers only after BOTH open`);
+    if (e.state !== 0) {
+      lines.push(`  escrow  locker ${e.locker} · ${ESCROW_LABEL[e.state]} · receipt ${e.receipt}`);
+    }
     lines.push("");
   }
   lines.push("public: addresses · timing · handles · events · open-consent flags");
+  lines.push("public on lock: the locker address — in this demo only the seller locks, so the seller role is public");
   lines.push("never public (until both open): side · price · size · verdict · fill");
 
   observerData.textContent = lines.join("\n");
@@ -674,6 +724,7 @@ function onDisconnect(): void {
   quotes = [];
   matches = [];
   reveals.clear();
+  receipts.clear();
   opens.clear();
   settleConf.clear();
   escrows.clear();
@@ -908,7 +959,6 @@ function escrowErrText(e: unknown): string {
     ["WrongBond", "bond mismatch — the pool expects the exact LOCK_BOND amount"],
     ["InvalidMatch", "no such match"],
     ["EscrowExists", "this match already has an escrow record — terminal states never reopen"],
-    ["EscrowBusy", "another escrow is live — the pool holds one lock at a time"],
     ["EscrowNotLocked", "the escrow is not in a state that action allows"],
     ["NotOpened", "both makers must open the match first"],
     ["NotMaker", "only the two makers of this match can do that"],
@@ -925,12 +975,13 @@ function escrowErrText(e: unknown): string {
 }
 
 /**
- * v6 lock (seller side): shield the exact fill into an encrypted
- * balance, approve the pool as token operator once (skipped when
- * already approved), then `lockSettlement` PULLS the fill and posts
- * the bond in the same transaction — no separate transfer step, no
- * manual ACL grant; the pull's returned handle becomes the escrow
- * receipt. Same flow the fork suite replays on the live stack.
+ * v7 lock (seller side): shield a FIXED denomination into an encrypted
+ * balance (never the fill size — that leaked the trade size), approve the
+ * pool as token operator once (skipped when already approved), then
+ * `lockSettlement` PULLS the encrypted fill and posts the bond in the
+ * same transaction — no manual ACL grant; the pull's returned handle
+ * becomes the escrow receipt, which the buyer checks before paying NGN.
+ * Same flow the fork suite replays on the live stack.
  */
 async function onLock(id: number): Promise<void> {
   if (!session || !poolConfig) return;
@@ -939,9 +990,9 @@ async function onLock(id: number): Promise<void> {
   if (!m || !rev || !rev.matched) return;
 
   try {
-    log(`escrow: shielding ${fmtSize(rev.fillSize)} cUSDCMock into an encrypted balance…`);
-    await shieldForSettlement(session, rev.fillSize);
-    log("shielded — the balance is a ciphertext handle now, not a number", "ok");
+    log(`escrow: shielding a fixed ${fmtSize(SETTLE_SHIELD)} cUSDCMock into an encrypted balance (same amount for every trade — never the fill size)…`);
+    await shieldForSettlement(session);
+    log("shielded — the balance is a ciphertext handle now, not a number; the shield tx did not reveal your trade size", "ok");
 
     log("checking the pool's token-operator approval (one-time — later locks skip it)…");
     const opTx = await ensureOperator(session);
@@ -1027,10 +1078,38 @@ async function onVoid(id: number): Promise<void> {
     log(`voiding match #${id} — no fill moves; the bond is slashed to the counterparty…`);
     const tx = await voidEscrowTx(session, id);
     await waitOk(session, tx);
-    log(`voided — bond slashed to the counterparty, the slot reopens · tx ${short(tx)}`, "ok");
+    log(`voided — bond slashed to the counterparty, this escrow is closed · tx ${short(tx)}`, "ok");
     await refresh();
   } catch (e) {
     log(`void failed: ${escrowErrText(e)}`, "err");
+  }
+  renderAll();
+}
+
+/**
+ * Buyer safety check: decrypt the escrow receipt (what the lock's pull
+ * ACTUALLY moved into the pool) and compare it to the revealed fill.
+ * Short receipt → the UI says do not pay / dispute.
+ */
+async function onReceipt(id: number): Promise<void> {
+  if (!session) return;
+  const e = escrowOf(id);
+  const rev = reveals.get(id);
+  if (!rev || !rev.matched || e.receipt === ZERO_HANDLE) return;
+  try {
+    log(`reading the escrow receipt for match #${id} — what the lock's pull actually moved…`);
+    const amt = await revealReceipt(session, e.receipt);
+    receipts.set(id, amt);
+    if (amt < rev.fillSize) {
+      log(
+        `receipt says ${fmtSize(amt)} USDT actually entered the pool — SHORT of the ${fmtSize(rev.fillSize)} fill. Do not pay naira; dispute.`,
+        "err",
+      );
+    } else {
+      log(`receipt says ${fmtSize(amt)} USDT actually entered the pool — covers the ${fmtSize(rev.fillSize)} fill ✓`, "ok");
+    }
+  } catch (e2) {
+    log(`receipt check failed: ${errText(e2)}`, "err");
   }
   renderAll();
 }
