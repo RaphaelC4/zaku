@@ -1,4 +1,4 @@
-# ZAKU — the dark pool for naira/USDT traders
+# ZAKU — private RFQ for naira/USDT P2P desks
 
 **Zaku — built on Zama Protocol** · BNB Smart Chain **testnet** (chainId 97) · Zama track, BNB Privacy Hackathon
 
