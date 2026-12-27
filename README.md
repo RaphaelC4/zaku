@@ -337,9 +337,8 @@ both).
 
 **Validation status (honest):** problem ✅ (citations + first-hand
 experience) · solution ✅ (92 tests: 85 local + 7 fork, two-wallet E2E,
-live testnet demo) · desk demand ⏳ **not yet measured** — we claim no
-interviews we didn't do; the post-hackathon step is running the live demo
-with real desks and recording what they actually say. The fraud figures
+live testnet demo) · desk demand ⏳ **not yet measured** — no desks were
+interviewed or surveyed; we make no demand claim. The fraud figures
 (fake screenshots, short payments) document the harm in P2P trade
 generally; they do not by themselves prove that visible quotes cause it —
 that link is the founder's first-hand trading experience and the stated
@@ -369,7 +368,7 @@ design rationale, not a measured causal result.
   leak inventory including MEV limits.
 - The arbiter is a **single known operator** (the deployer) — fine for
   testnet, not for mainnet: the post-hackathon step is a multi-sig or
-  arbiter committee before any real value touches the pool (roadmap 4).
+  arbiter committee before any real value touches the pool (roadmap 3).
 
 ## Roadmap (after the hackathon)
 
@@ -401,10 +400,8 @@ marked; what remains is stated):
    match attempt per address per 15s on both match paths,
    THREAT-MODEL §5.2e); what remains is making spam *expensive*
    (stake/slash) if the cooldown proves too soft.
-3. **Desk validation** — run the live demo with real Nigerian P2P desks
-   and record what they actually say (the measurement we refuse to fake).
-4. **Audit + mainnet numbers** before any real value touches the pool.
-5. **RFQ desk UX + agent SDK** — and only then any price-priority
+3. **Audit + mainnet numbers** before any real value touches the pool.
+4. **RFQ desk UX + agent SDK** — and only then any price-priority
    matching; RFQ may be the whole product.
 
 ## Naming

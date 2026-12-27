@@ -353,9 +353,16 @@ Done so far (all before the Dec 24 window):
   gloss ("private RFQ (a request for a quote — the desk version of 'what's
   your rate?') for naira/USDT P2P desks. Quotes are sealed on-chain, matched
   on ciphertext, and settled in escrow on BSC testnet") while "private RFQ"
-  stays the lead everywhere. No desk-interview validation of the wording was
-  done (interviews dropped; status stays ⏳ not measured); no code, demo
-  bundle or deployment changed in this doc-only commit.
+  stays the lead everywhere. No desk validation of the wording was done
+  (no desks were interviewed or surveyed; status stays ⏳ not measured).
+  **Desk-interview script removed (2026-12-27):** owner decided not to run
+  desk interviews — `docs/DESK-INTERVIEW.md` deleted, the README roadmap
+  "Desk validation" item removed (items renumbered: 3 audit + mainnet
+  numbers, 4 RFQ desk UX; roadmap references in README, JUDGING and
+  THREAT-MODEL updated), X-THREAD rules no longer mention interviews;
+  validation status stays ⏳ not measured and no validation is claimed.
+  (The earlier gloss commit `1cf18a0` was docs-only; this one too — no
+  code, demo bundle or deployment changed.)
 - **V7 DEPLOYED (2026-12-25) — second judge-style review fixes:** contract:
   `reveal()` reverts `Inactive` if either quote is cancelled and `Expired`
   after either quote's expiry (consent dies with the quote:
@@ -369,7 +376,7 @@ Done so far (all before the Dec 24 window):
   below the fill; expired/cancelled matches show a closed state instead of
   an OPEN button; observer view lists the locker/escrow row and states the
   seller role is public at lock. Docs: README leads private RFQ with the
-  claim boundary, fraud-stats caveat and honest ⏳ desk validation; JUDGING
+  claim boundary, fraud-stats caveat and honest ⏳ desk-demand status; JUDGING
   gained the review-fix table; THREAT-MODEL §4.8 / §5.3 / §6 updated.
   Deployed chain 97 `ZakuPool` = `0x7516323744e2E542603b1d616750E1c9709deF33`
   (deploy tx `0x3c891e65a68cb6a8f85561715f4debec65fec0be426c8729bf627a05be05d492`,
@@ -616,8 +623,9 @@ Done so far (all before the Dec 24 window):
 
 Remaining for this submission: post the X thread Jan 10–15 (≤280 chars
 per post, draft in `docs/X-THREAD.md`) and add its URL as the 4th HackQuest
-link; desk interviews were dropped for this submission (roadmap 3, script
-kept in `docs/DESK-INTERVIEW.md`). The live two-wallet v8 E2E through the
+link; desk interviews were dropped for this submission and the script was
+removed (`docs/DESK-INTERVIEW.md` deleted 2026-12-27; README roadmap item
+removed and renumbered; no desk validation is claimed). The live two-wallet v8 E2E through the
 demo UI ran 2026-12-27 and passed on the live pool
 `0x0e299430799aAD8B39595B20040aD7841b99310a` (JUDGING "Full v8 E2E, fresh
 pool"; the earlier run on the superseded first v8 pool `0xA12C…` is also on

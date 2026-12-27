@@ -139,7 +139,7 @@ Testnet only — no real funds.
   + escrow); post 10 states the RFQ desk UX is roadmap, so the lead
   never outruns the build.
 - Short, simple copy; Nigerian-focused; no other projects mentioned.
-- No fabricated validation — no interview claims, no demand numbers
+- No fabricated validation — no validation claims, no demand numbers
   we didn't measure (README ⏳ stands).
 - Claim boundary from review finding: **reduces quote leakage + adds
   enforceable settlement mechanics** — never "eliminates fraud".

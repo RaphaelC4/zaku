@@ -171,7 +171,7 @@ pair legitimately holds. Mitigations: **v8 targeted RFQ** (name the one
 counterparty you are willing to trade with — only that wallet can match
 you, so no stranger can even create the pair; see §5.3), with the
 remaining roadmap items a batch uniform-clearing price and a full RFQ
-desk with the taker naming the price (README roadmap item 5). Open quotes
+desk with the taker naming the price (README roadmap item 4). Open quotes
 (zero counterparty) keep the residual below.
 
 ### 5.3 Probing & pinging — the forced-counterparty attack
