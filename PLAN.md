@@ -340,6 +340,22 @@ Done so far (all before the Dec 24 window):
   harness `/harness/*` 404, no key material in `dist` or served JS. Docs
   synced for v8 (README, THREAT-MODEL §4.8/§4.9/§5.2f/§5.3/§6/§7, JUDGING
   incl. the v8 review table, X-THREAD draft, this log).
+  **Terminology note (2026-12-27, docs only):** owner updated the GitHub
+  repo description from "bilateral dark pool" to "Zaku - built on Zama
+  Protocol - private RFQ and escrow for naira/USDT P2P desks on BSC testnet
+  (Zama track, BNB Privacy Hackathon)", homepage `https://zaku-bnb.vercel.app/`,
+  topics `bsc, fhevm, privacy, zama` (the `dark-pool` topic dropped).
+  Rationale on record: "dark pool" overclaims (no hidden order book, no
+  pooled liquidity, settlement is public) while "RFQ" is the desk-side word
+  used by Nigerian OTC/fintech players (Obiex Business, Prestmit OTC Desk,
+  GemOTC, Textile FX, Trove/Arcap) and by judges; retail Nigerian P2P
+  traders say "rate"/"quote", so the README opening gained a one-line plain
+  gloss ("private RFQ (a request for a quote — the desk version of 'what's
+  your rate?') for naira/USDT P2P desks. Quotes are sealed on-chain, matched
+  on ciphertext, and settled in escrow on BSC testnet") while "private RFQ"
+  stays the lead everywhere. No desk-interview validation of the wording was
+  done (interviews dropped; status stays ⏳ not measured); no code, demo
+  bundle or deployment changed in this doc-only commit.
 - **V7 DEPLOYED (2026-12-25) — second judge-style review fixes:** contract:
   `reveal()` reverts `Inactive` if either quote is cancelled and `Expired`
   after either quote's expiry (consent dies with the quote:

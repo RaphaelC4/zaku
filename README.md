@@ -11,6 +11,10 @@ Sealed quotes in. One number out. Nobody sees your book.
 **A sealed-quote and escrow rail for Nigerian P2P desks that don't want
 their quoted liquidity exposed.**
 
+*In plain terms: private RFQ (a request for a quote — the desk version of
+"what's your rate?") for naira/USDT P2P desks. Quotes are sealed on-chain,
+matched on ciphertext, and settled in escrow on BSC testnet.*
+
 Nigerian P2P traders quote on public order books, where visible size gets
 hunted — scammers target it, competitors undercut it. Zaku is a **private
 RFQ pool**: side, price and size are **FHE-encrypted in the browser** before
