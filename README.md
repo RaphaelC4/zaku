@@ -223,9 +223,16 @@ the FHEVM stack from `block.chainid` in the base constructor.
 
 **Deployed 2026-12-27 (v8, second review fixes — targeted RFQ, receipt-gated
 confirm, 1,000 USDC limit on the form):**
-`ZakuPool` = `0xA12Ca010C0860Dc34d51903a472571399deBc46e` (BSC testnet,
-chain 97; deploy tx `0x28eb9043860a05d098bb8491f068450eddd03d2fc6916e99835406b00257e8ea`,
-block 150811407, gas 3,519,232 at 0.1 gwei). What v8 adds: a quote may name
+`ZakuPool` = `0x0e299430799aAD8B39595B20040aD7841b99310a` (BSC testnet,
+chain 97; deploy tx `0xad92565b1cef7dd182b3dc59853baa0e6187011476b6d03f4b555c4c57b40f25`,
+block 150960024, gas 3,519,232 at 0.1 gwei; arbiter = deployer
+`0x15Ab16387D598711712C9e1aFe299965DbA3F709`). Supersedes the first v8
+deploy (`0xA12C…c46e`, tx `0x28eb90…57e8ea`, block 150811407), replaced the
+same day after the local E2E harness keys were found served by old Vercel
+deployments: the exposed keys (wallet A was that pool's deployer/arbiter)
+are retired, the 7 leaking deployments were removed, and the harness now
+lives outside the build tree (`demo/e2e-local/`, served only on
+`127.0.0.1:5180`; see JUDGING). What v8 adds: a quote may name
 **one counterparty** (`counterparty` on the quote, public by design;
 `quoteCounterparty(quoteId)` getter; `submitQuote` 6-arg with the 5-arg
 overload kept open; `submitQuoteFor` 8-arg with `counterparty` bound into
@@ -237,8 +244,10 @@ shipped with it: the quote form shows the 1,000 USDC demo shield limit and
 warns in red above it; **CONFIRM NGN PAID is disabled until CHECK RECEIPT
 shows the receipt covers the fill** (plus a defensive handler guard); the
 wording states plainly that both sides become public at settlement; the
-table gains a TARGET column; the observer shows each quote's target. The
-deploy log label is v8.
+table gains a TARGET column; the observer shows each quote's target; an
+explicit post-tx refresh is queued behind any in-flight 6s poll, so a
+freshly sealed quote's side is always recorded locally. The deploy log
+label is v8.
 
 **v7 (superseded, 2026-12-25 — parallel escrows + consent expiry/cancel
 guard):** `ZakuPool` = `0x7516323744e2E542603b1d616750E1c9709deF33` — each

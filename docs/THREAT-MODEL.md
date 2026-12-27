@@ -364,8 +364,10 @@ becomes a plaintext.
   handler repeats the check defensively, so no code path attests before
   the receipt is verified. Tested live on v8: a synthetic click on the
   disabled button logs the refusal and sends no tx; after CHECK RECEIPT
-  reads 6.00 USDT the button enables and both wallets confirm (txs
-  `0xb21f60…fe98f5` seller, `0x0fb09a…0c5256` buyer), then release.
+  reads 6.00 USDT the button enables and both wallets confirm (fresh-pool
+  E2E: txs `0xc2fb92…f6eaa9` seller, `0x1004e0…76d9bb` buyer, release
+  `0xa20827…f7ca50`; the earlier run on the superseded first v8 pool was
+  `0xb21f60…fe98f5` / `0x0fb09a…0c5256`).
 - **Fixed-denomination demo shield (v7).** The demo's shield step
   mints/approves/wraps a fixed **1,000 USDC** constant (`SETTLE_SHIELD`
   in `demo/src/zaku.ts`) — the same plaintext amount for every trade, never

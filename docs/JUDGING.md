@@ -81,10 +81,15 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   reveal cancel/expiry guards are covered locally in `ZakuEscrow.t.sol` /
   `ZakuPool.t.sol`, and v8's targeted RFQ in `ZakuTargeted.t.sol` /
   `ZakuMandate.t.sol`.
-- Deploy **live on chain 97**: `ZakuPool` = `0xA12Ca010C0860Dc34d51903a472571399deBc46e`
-  (v8 review fixes; tx `0x28eb9043860a05d098bb8491f068450eddd03d2fc6916e99835406b00257e8ea`,
-  block 150811407, gas 3,519,232 at 0.1 gwei; supersedes v7 `0x7516…`, v6 `0x1a28…`, v5 `0x47C5…`, v4 `0xf819…`,
-  v3 `0x0bFf…`, v2 `0xBa01…` and v1 `0xd8C66…`, which stay on-chain).
+- Deploy **live on chain 97**: `ZakuPool` = `0x0e299430799aAD8B39595B20040aD7841b99310a`
+  (v8 review fixes, fresh pool after the harness-key rotation; tx
+  `0xad92565b1cef7dd182b3dc59853baa0e6187011476b6d03f4b555c4c57b40f25`,
+  block 150960024, gas 3,519,232 at 0.1 gwei; arbiter = deployer
+  `0x15Ab16387D598711712C9e1aFe299965DbA3F709`; supersedes the first v8
+  deploy `0xA12C…c46e` (tx `0x28eb90…57e8ea`, block 150811407, replaced the
+  same day after the harness-key rotation below), v7 `0x7516…`, v6 `0x1a28…`,
+  v5 `0x47C5…`, v4 `0xf819…`, v3 `0x0bFf…`, v2 `0xBa01…` and v1 `0xd8C66…`,
+  which stay on-chain).
   (`forge script script/Deploy.s.sol --broadcast --legacy --gas-price 100000000`).
 - **Video vs live demo (stated, not papered over):** the recorded pitch
   shows the v4 direct-settle flow (shield → grant → transfer), because
@@ -176,7 +181,7 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   failed`. No app console errors; the only console noise is the test
   harness itself (`Identifier '__$G' has already been declared` — the
   ethers UMD script re-injected on harness wallet swaps), not app code.
-- **Full v8 E2E through the real UI, two wallets, live chain (2026-12-27, v8):**
+- **Full v8 E2E through the real UI, two wallets, live chain (2026-12-27, v8, first v8 deploy — superseded):**
   quote-form size hint verified live (typing `1500` turns the red warning
   on; `1000` and `6` keep it hidden). A (BUY maker) sealed **Q#0** BUY 6 @
   1,610 **naming B as counterparty** (tx `0x4b2720…59f3ad`; table TARGET
@@ -220,9 +225,74 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   `refresh failed: Cannot read properties of null`; `refresh()` now
   captures its session, drops a stale snapshot when the session changed,
   and stays quiet on a lost session — verified locally across repeated
-  connect/disconnect cycles (0 failures, state cleared). Prod redeployed:
-  bundle `index-C2qXRZIj.js`; `/harness/*` now 404 in production
-  (`.vercelignore`).
+  connect/disconnect cycles (0 failures, state cleared). Prod bundle then
+  was `index-C2qXRZIj.js` (superseded the same day — this pool was replaced
+  after the harness-key rotation).
+- **Full v8 E2E through the real UI, two wallets, live chain (2026-12-27, v8, fresh pool — current):**
+  run locally with `npm run dev` on `127.0.0.1:5173`, with the test harness
+  loaded from its own localhost-only server (`demo/e2e-local/harness-server.mjs`
+  on `127.0.0.1:5180`, added via
+  `<script src="http://127.0.0.1:5180/harness/inject.js">`); the harness
+  never ships — `/harness/*` and `/e2e-local/*` are 404 on prod. Size hint
+  verified on this page: `1500` turns the red warning on; `1000` and `6`
+  keep it hidden. **First pass (pre-fix code, same fresh pool):** A sealed
+  **Q#0** BUY 6 @ 1,610 naming B (tx `0x1162a2…85698e`, block 150961532)
+  and **Q#1** BUY 5 @ 1,605 naming `0x…dEaD` (`0xb584db…e46be5`, block
+  150961600); B sealed **Q#2** SELL 6 @ 1,590 open (`0x4af298…c92355`,
+  block 150961710). Batch bar: Q#1+Q#2 → "no eligible pair — a named quote
+  only matches the wallet it names"; adding Q#0 → "3 quotes · 1 eligible
+  pair"; Q#1×Q#2 refused by the pre-check ("match failed: counterparty not
+  allowed — a named quote only matches the wallet it names", no tx).
+  Q#0×Q#2 matched (tx `0x6ca265…99592b`, block 150961769, MatchCreated),
+  both opened (B `0x559cb6…c2531`, block 150961801; A `0x09f7c8…64379`,
+  block 150961837, MatchOpened), both revealed `FILLED @ 1,600.00 · 6.00
+  USDT`. **Race found:** B's tape said "waiting for the seller to lock the
+  fill" instead of offering LOCK IN ESCROW — the local side map
+  (`zaku.sides`) had no entry for Q#2 because `onSeal`'s post-tx
+  `refresh()` silently returned while the 6s background refresh was in
+  flight. Fixed: explicit refreshes queue behind any in-flight pass and run
+  a fresh pass (`refreshChain` / `refreshPending`); the 6s tick skips while
+  one is pending (`refresh({ background: true })`). Match #0 was left
+  opened, never locked. **Second pass after the fix (fresh quotes on the
+  same pool):** A sealed **Q#3** BUY 6 @ 1,610 naming B (tx
+  `0xb6e315…4777b4`, block 150962265); B sealed **Q#4** SELL 6 @ 1,590 open
+  (`0x1369b5…304e1b`, block 150962384); the side map recorded both
+  automatically (`"3":"BUY"`, `"4":"SELL"`) and after a dev-page reload B
+  still got LOCK IN ESCROW. Q#3×Q#4 matched (tx `0x39c4c3…f223b5`, block
+  150962435); A opened (`0xcce5f4…59fa01`, block 150962652), B opened
+  (`0x445e7b…2d4b7d`, block 150962777, MatchOpened); B revealed, A revealed
+  `FILLED @ 1,600.00 · 6.00 USDT` (midpoint). B **LOCK IN ESCROW**: fixed
+  1,000 USDC shield → one-time operator approve → pull-lock with the
+  0.0005 tBNB bond (tx `0x2f4b94…efbf26`, block 150964142,
+  SettlementLocked). CONFIRM NGN PAID rendered **disabled** with "CHECK
+  RECEIPT first — CONFIRM NGN PAID unlocks only when the receipt covers
+  the fill"; a synthetic click on the disabled button logged "CONFIRM NGN
+  PAID is locked — CHECK RECEIPT first; it unlocks only when the escrow
+  receipt covers the fill" and sent **no tx**. CHECK RECEIPT read "receipt
+  says 6.00 USDT actually entered the pool — covers the 6.00 fill ✓" and
+  enabled CONFIRM → B confirmed (tx `0xc2fb92…f6eaa9`, block 150964246).
+  Switching to A: A revealed, A's CONFIRM was likewise disabled until its
+  own CHECK RECEIPT ("covers the 6.00 fill ✓") → A confirmed
+  (`0x1004e0…76d9bb`, block 150964560, SettlementCompleted) → RELEASE FILL
+  appeared → released (`0xa20827…f7ca50`, block 150964680,
+  SettlementReleased). Read back from chain: `escrows(1)` = (locker B
+  `0xB0DB…e4AB`, lockedAt 1798395106, bond 0.0005 tBNB, **state 3
+  Released**, receipt
+  `0xc447dce5dfebfd7f62c7ce2f5bae7915648c064bb2ff00000000000000610500`),
+  `escrows(0)` empty, quoteCount 5, matchCount 2, arbiter `0x15Ab…F709`,
+  `quoteCounterparty(0)` = B, `(1)` = `0xdEaD`, `(2)` = zero, `(3)` = B,
+  `(4)` = zero; `matchQuotes(1,2)` from a stranger reverts
+  `CounterpartyNotAllowed`, `matchQuotes(1,3)` reverts `SelfMatch`. Observer
+  view live: "public at settlement: BOTH sides — in this demo only the
+  seller locks, so the locker is the seller and the other party is the
+  buyer", "still sealed at settlement: price · size · fill", escrow row
+  `locker 0xB0DB…e4AB (seller; the other party is the buyer) · released ·
+  receipt 0xc447…`, **ATTEMPT PUBLIC DECRYPT → `✗ ACCESS DENIED`**. Zero
+  console errors or warnings. Prod redeployed from the fixed build:
+  deployment `zaku-9ngcl4pl8-raphael-c4.vercel.app` → https://zaku-bnb.vercel.app,
+  bundle `index-3WeNP4ee.js` (served SHA-256 == local `dist` build), fresh
+  address present, old `0xA12C…` address absent, no key material in served
+  JS, `/harness/wallets.json`, `/harness/inject.js` and `/e2e-local/*` 404.
 
 ## User experience
 
@@ -269,7 +339,7 @@ Real deploy receipts (BSC testnet, chain 97):
 
 | Version | Deploy gas | What shipped |
 |---|---|---|
-| v8 (current) | 3,519,232 | targeted RFQ (named counterparty on quote + mandate, `CounterpartyNotAllowed`), `quoteCounterparty`; demo receipt-gated CONFIRM NGN PAID, 1,000 USDC shield limit on quote form, both-sides-public settlement wording |
+| v8 (current) | 3,519,232 | targeted RFQ (named counterparty on quote + mandate, `CounterpartyNotAllowed`), `quoteCounterparty`; demo receipt-gated CONFIRM NGN PAID, 1,000 USDC shield limit on quote form, both-sides-public settlement wording, queued post-tx refresh. Same bytecode re-deployed as the fresh pool `0x0e29…` after the harness-key rotation (first v8 deploy `0xA12C…` superseded) |
 | v7 | 3,295,980 | review fixes: reveal cancel/expiry guard, parallel per-match escrows (global slot removed); demo fixed-denomination shield + buyer receipt check |
 | v6 | 3,284,717 | audit remediation: atomic pull-lock + per-match receipt, `MAX_PRICE` clamp, cross-match fill cap |
 | v5 | 3,186,176 | settlement escrow + arbiter |
@@ -375,14 +445,15 @@ implemented and deployed in v8:
 | CONFIRM NGN PAID was clickable before checking the receipt | **true** — the button rendered regardless of receipt state | **Hard gate:** the button renders disabled with "CHECK RECEIPT first — CONFIRM NGN PAID unlocks only when the receipt covers the fill" (or "receipt is short … do not pay naira, dispute") until this wallet's receipt check shows `receipt >= fill`; `onConfirm` repeats the check defensively. Verified live on v8: synthetic click on the disabled button refused, no tx; both wallets unlocked only after CHECK RECEIPT |
 | 1,000 USDC demo shield limit known only after lock | **true** — no hint on the quote form | Static hint under the size field ("demo shield is 1,000 USDC — fills up to 1,000 lock properly; a larger fill pulls a short receipt") plus a dynamic red warning (`#sizeLimitWarn`) the moment the typed size exceeds 1,000; tape and lock handler also warn if a revealed fill is above the shield. Verified live: 1500 → warning shown, 1000 / 6 → hidden |
 | (found during v8 E2E) disconnect during an in-flight refresh logged `refresh failed: Cannot read properties of null` | **true** — `refresh()` dereferenced the module-level `session` after awaits | `refresh()` captures its session, drops a stale snapshot if the session changed, and stays quiet on a lost session; verified locally over repeated connect/disconnect cycles |
-| (found during v8 deploy) local E2E harness keys were publicly served from production | **true** — `https://zaku-bnb.vercel.app/harness/wallets.json` returned 200 (testnet-only keys, gitignored local tooling) | Added `.vercelignore` (root + `demo/`) excluding `demo/public/harness`; redeployed; `/harness/wallets.json` and `/harness/inject.js` now 404 in production |
+| (found during v8 deploy) local E2E harness keys were publicly served from production | **true** — `https://zaku-bnb.vercel.app/harness/wallets.json` returned 200 (327 bytes; wallet A was the first v8 pool's deployer/arbiter) and 7 old Vercel deployments still served the real file; never in git history or the committed bundle | Retired both old testnet keys (swept to dust), generated a fresh deployer/arbiter (`0x15Ab…F709`, only in gitignored `.env`) and fresh harness wallets (A `0x40C5…d914` is a plain E2E wallet, not the deployer); removed the 7 leaking deployments (`vercel remove` → 404); probed the remaining 46 deployments for `/harness/wallets.json` + `/harness/inject.js` (0 leaks); moved the harness out of the build tree to `demo/e2e-local/` (gitignored, excluded by `.vercelignore`) served only by `harness-server.mjs` on `127.0.0.1:5180`; deployed the fresh v8 pool (`0x0e29…`) and redeployed prod (bundle `index-3WeNP4ee.js`; `/harness/*` and `/e2e-local/*` 404; no key material in `dist` or served JS) |
+| (found during fresh-pool v8 E2E) the side of a freshly sealed quote could be dropped when the 6s background refresh was in flight | **true** — `refresh()` returned immediately on the `refreshing` guard, so `onSeal`'s post-tx refresh could be skipped and the local side map (`zaku.sides`) missed the new quote; B's own SELL quote then rendered "waiting for the seller to lock" instead of LOCK IN ESCROW | Explicit post-tx refreshes queue behind any in-flight pass and run a fresh pass (`refreshChain` / `refreshPending`); the 6s tick skips while one is pending (`refresh({ background: true })`). Verified live on the fresh pool: Q#3/Q#4 sides recorded automatically, B got LOCK IN ESCROW after a page reload, and the full flow through release passed |
 
 ## Submission checklist → status
 
 | Item | Status |
 |---|---|
-| BSC testnet deployment | [DONE] `0xA12Ca010C0860Dc34d51903a472571399deBc46e` on chain 97 (v8: targeted RFQ, receipt-gated confirm, 1,000 limit on form; supersedes v7 `0x7516…`, v6 `0x1a28…`, v5 `0x47C5…`) |
-| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v8 address (bundle `index-C2qXRZIj.js`), full 2-wallet E2E incl. targeted + open quotes, atomic escrow lock → receipt-gated confirm → release; fixed-denomination shield + CHECK RECEIPT; harness excluded from prod |
+| BSC testnet deployment | [DONE] `0x0e299430799aAD8B39595B20040aD7841b99310a` on chain 97 (v8 fresh pool after the harness-key rotation; arbiter `0x15Ab…F709`; supersedes the first v8 deploy `0xA12C…`, v7 `0x7516…`, v6 `0x1a28…`, v5 `0x47C5…`) |
+| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v8 address (bundle `index-3WeNP4ee.js`), full 2-wallet E2E on the fresh pool incl. targeted + open quotes, atomic escrow lock → receipt-gated confirm → release; fixed-denomination shield + CHECK RECEIPT; harness lives only in `demo/e2e-local/` on localhost, `/harness/*` 404 in prod |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
 | 3-min video pitch | [DONE] 2:25, burned-in subtitles — https://youtu.be/OXxEGwESmAQ (uploaded 2026-12-18) |

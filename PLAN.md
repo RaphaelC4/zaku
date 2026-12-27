@@ -271,35 +271,75 @@ Done so far (all before the Dec 24 window):
   v8. Also fixed: `refresh()` captures its session so disconnecting during
   an in-flight refresh no longer logs `refresh failed … null`, and
   `.vercelignore` excludes the local harness (`/harness/*` 404 in prod).
-  Deployed chain 97 `ZakuPool` = `0xA12Ca010C0860Dc34d51903a472571399deBc46e`
-  (deploy tx `0x28eb9043860a05d098bb8491f068450eddd03d2fc6916e99835406b00257e8ea`,
-  block 150811407, gas 3,519,232 at 0.1 gwei; arbiter = deployer, token
-  `0xbD875FBC6048461f703691793049Da082CeF9e78`, window 60s, bond 0.0005
-  tBNB; supersedes v7 `0x7516…`). Vercel prod env updated and redeployed
-  (deployment `zaku-4vhu28a7r-raphael-c4.vercel.app`); live bundle
-  `index-C2qXRZIj.js` verified: v8 address present, old v7 address absent,
-  `quoteCounterparty` present, no "dark pool", no `/harness/*`. Suites
-  green: **85 local + 7 fork = 92 total** against v8 (fork re-run
-  2026-12-27: 7/7). **Live two-wallet v8 E2E through the UI passed**
-  (JUDGING "Full v8 E2E"): size warning 1500 on / 1000 & 6 off; A seals
-  Q#0 BUY 6 @ 1,610 → B and Q#1 BUY 5 @ 1,605 → dead; B's SELL hit a
-  public-RPC `txpool is full`, retry sealed Q#2 SELL 6 @ 1,590 open; batch
-  bar shows "no eligible pair" for Q#1+Q#2 and "1 eligible pair" with Q#0;
+  **First v8 deploy (superseded, 2026-12-27 morning):** chain 97 `ZakuPool` =
+  `0xA12Ca010C0860Dc34d51903a472571399deBc46e` (deploy tx
+  `0x28eb9043860a05d098bb8491f068450eddd03d2fc6916e99835406b00257e8ea`,
+  block 150811407, gas 3,519,232 at 0.1 gwei; arbiter = old wallet A, which
+  was also the harness key exposed below). Two-wallet v8 E2E passed on it
+  (JUDGING "Full v8 E2E, first v8 deploy"): size warning 1500 on / 1000 & 6
+  off; targeted Q#0 + dead-target Q#1; open Q#2 (`txpool is full` retried);
+  batch bar "no eligible pair" for Q#1+Q#2 and "1 eligible pair" with Q#0;
   Q#1×Q#2 refused by the pre-check and by simulated `matchQuotes` on-chain
-  (`CounterpartyNotAllowed`); Q#0×Q#2 matched → both opened → both
-  revealed `FILLED @ 1,600.00 · 6.00 USDT` → B locked (tx `0xf8a93f…d85107`).
-  CONFIRM NGN PAID disabled with the CHECK RECEIPT hint; a synthetic click
-  on the disabled button refused with no tx; CHECK RECEIPT → "receipt says
-  6.00 USDT actually entered the pool — covers the 6.00 fill ✓" → B
-  confirmed (`0xb21f60…fe98f5`); A's CONFIRM likewise disabled until A's
-  CHECK RECEIPT → A confirmed (`0x0fb09a…0c5256`) → released
-  (`0xe3d823…fd6612`). Readback `escrows(0)` state 3 Released, locker B,
-  bond 0.0005 tBNB, receipt `0x2664a2d9…0500`, matchCount 1. Observer live:
-  "public at settlement: BOTH sides …", "still sealed at settlement: price ·
-  size · fill", escrow row `(seller; the other party is the buyer)`,
-  ATTEMPT PUBLIC DECRYPT → `✗ ACCESS DENIED`. Docs synced for v8 (README,
-  THREAT-MODEL §4.8/§4.9/§5.2f/§5.3/§6/§7, JUDGING incl. the v8 review
-  table, X-THREAD draft, this log).
+  (`CounterpartyNotAllowed`); Q#0×Q#2 matched → both opened → both revealed
+  `FILLED @ 1,600.00 · 6.00 USDT` → B locked (`0xf8a93f…d85107`) → CONFIRM
+  disabled + synthetic click refused → CHECK RECEIPT (6.00 covers the fill ✓)
+  → B (`0xb21f60…fe98f5`) and A (`0x0fb09a…0c5256`) confirmed → released
+  (`0xe3d823…fd6612`); `escrows(0)` state 3 Released, receipt
+  `0x2664a2d9…0500`, matchCount 1. Prod bundle then was `index-C2qXRZIj.js`
+  (deployment `zaku-4vhu28a7r-raphael-c4.vercel.app`).
+  **Harness exposure + rotation (2026-12-27):** during the deploy check,
+  `https://zaku-bnb.vercel.app/harness/wallets.json` returned 200 (327
+  bytes; two testnet keys, wallet A = that pool's deployer/arbiter, B =
+  `0x32fC…`), and 7 old Vercel deployments still served the same real file.
+  Never in git history or the committed bundle (0 harness commits; key
+  strings absent from history and served JS). Rotated anyway: old A/B
+  abandoned and swept to dust (residuals 0.00007978 / 0.00005472 tBNB);
+  fresh deployer/arbiter `0x15Ab…F709` (key only in gitignored `.env`),
+  fresh harness wallets A `0x40C5…d914` (plain E2E wallet, not the deployer)
+  and B `0xB0DB…e4AB`. The 7 leaking deployments were removed via
+  `vercel remove` (now 404); the remaining 46 deployments were probed for
+  `/harness/wallets.json` and `/harness/inject.js` → 0 leaks. The harness
+  moved out of Vite's build tree and off `public/` to `demo/e2e-local/`
+  (`wallets.json`, `inject.js`, `harness-server.mjs`; gitignored, excluded
+  by both `.vercelignore` files) and is served only by the localhost-only
+  server on `127.0.0.1:5180`; `inject.js` fetches `wallets.json` relative to
+  its own script URL and must be added via `<script>`. Built `dist` has no
+  harness dir and no key material.
+  **Fresh v8 pool (current, 2026-12-27):** chain 97 `ZakuPool` =
+  `0x0e299430799aAD8B39595B20040aD7841b99310a` (deploy tx
+  `0xad92565b1cef7dd182b3dc59853baa0e6187011476b6d03f4b555c4c57b40f25`,
+  block 150960024, gas 3,519,232 at 0.1 gwei; arbiter = new deployer
+  `0x15Ab…F709`, token `0xbD875FBC6048461f703691793049Da082CeF9e78`, window
+  60s, bond 0.0005 tBNB; supersedes the first v8 pool and v7 `0x7516…`).
+  `quoteCount()` 0 and `matchCount()` 0 at deploy. Suites green: **85 local +
+  7 fork = 92 total** against v8 (fork re-run 2026-12-27: 7/7).
+  **Live two-wallet v8 E2E on the fresh pool passed** (JUDGING "Full v8 E2E,
+  fresh pool"): first pass (Q#0/Q#1/Q#2, match #0) exposed a demo refresh
+  race — `refresh()` returned early while the 6s background poll was in
+  flight, so `onSeal`'s post-tx refresh could be skipped and the new quote's
+  side never reached the local side map (B's own SELL quote rendered
+  "waiting for the seller to lock" instead of `LOCK IN ESCROW`). Fixed:
+  explicit post-tx refreshes queue behind any in-flight pass (`refreshChain`
+  / `refreshPending`) and run a fresh pass; the 6s tick skips while a pass is
+  pending (`refresh({ background: true })`). After the fix, fresh quotes Q#3
+  (A BUY 6 @ 1,610 naming B) and Q#4 (B SELL 6 @ 1,590 open) recorded their
+  sides automatically → match #1 → both opened → both revealed `FILLED @
+  1,600.00 · 6.00 USDT` → B locked (fixed 1,000 shield → operator approve →
+  pull-lock with 0.0005 tBNB bond, `0x2f4b94…efbf26`) → CONFIRM disabled +
+  hint, synthetic click refused with no tx → CHECK RECEIPT "6.00 covers the
+  6.00 fill ✓" → B confirmed (`0xc2fb92…f6eaa9`) → A reveal, CONFIRM
+  disabled until its CHECK RECEIPT → A confirmed (`0x1004e0…76d9bb`,
+  SettlementCompleted) → RELEASE FILL (`0xa20827…f7ca50`,
+  SettlementReleased). Readback `escrows(1)` state 3 Released, locker B,
+  receipt `0xc447dce5…610500`; `escrows(0)` empty; quoteCount 5, matchCount 2;
+  `matchQuotes(1,2)` from a stranger reverts `CounterpartyNotAllowed`;
+  observer shows the both-sides-public lines, locker row `(seller; the other
+  party is the buyer) · released`, ATTEMPT PUBLIC DECRYPT → `✗ ACCESS
+  DENIED`; zero console errors. Prod redeployed from the fixed build
+  (bundle `index-3WeNP4ee.js`): fresh address present, old `0xA12C…` absent,
+  harness `/harness/*` 404, no key material in `dist` or served JS. Docs
+  synced for v8 (README, THREAT-MODEL §4.8/§4.9/§5.2f/§5.3/§6/§7, JUDGING
+  incl. the v8 review table, X-THREAD draft, this log).
 - **V7 DEPLOYED (2026-12-25) — second judge-style review fixes:** contract:
   `reveal()` reverts `Inactive` if either quote is cancelled and `Expired`
   after either quote's expiry (consent dies with the quote:
@@ -495,7 +535,9 @@ Done so far (all before the Dec 24 window):
   `ACL.allow(fill, token)` → `confidentialTransfer`, tx mined, tape row shows
   SETTLED). Signer = injected test-harness EIP-1193 provider (real local
   testnet keys, real txs); MetaMask is the human path.
-  Harness lives in `demo/public/harness/` (gitignored).
+  Harness lived in `demo/public/harness/` (gitignored) until v8; since the
+  2026-12-27 key rotation it lives in `demo/e2e-local/`, served only by a
+  localhost-only server and never built or deployed (see the v8 entry).
 - **Signed mandate (§7) SHIPPED (2026-12-18):** `submitQuoteFor(maker,
   side, price, size, inputProof, expiry, mandateSig)` — EIP-712
   `QuoteMandate(maker, side, price, size, expiry)` under domain (Zaku, 1,
@@ -560,9 +602,11 @@ Remaining for this submission: post the X thread Jan 10–15 (≤280 chars
 per post, draft in `docs/X-THREAD.md`) and add its URL as the 4th HackQuest
 link; desk interviews were dropped for this submission (roadmap 3, script
 kept in `docs/DESK-INTERVIEW.md`). The live two-wallet v8 E2E through the
-demo UI ran 2026-12-27 and passed (JUDGING "Full v8 E2E"; live pool
-`0xA12Ca010C0860Dc34d51903a472571399deBc46e`, bundle `index-C2qXRZIj.js`).
-Post-deadline roadmap lives in README.
+demo UI ran 2026-12-27 and passed on the live pool
+`0x0e299430799aAD8B39595B20040aD7841b99310a` (JUDGING "Full v8 E2E, fresh
+pool"; the earlier run on the superseded first v8 pool `0xA12C…` is also on
+record). Prod serves bundle `index-3WeNP4ee.js` with the harness only in
+`demo/e2e-local/` (localhost). Post-deadline roadmap lives in README.
 
 
 

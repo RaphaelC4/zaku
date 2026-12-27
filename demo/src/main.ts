@@ -176,7 +176,8 @@ let matchCooldownUntil = 0;
 let pickId: number | null = null;
 // batch selection: up to BATCH_MAX quotes crossed in ONE batchCross tx
 const batchSel = new Set<number>();
-let refreshing = false;
+let refreshPending = 0;
+let refreshChain: Promise<void> = Promise.resolve();
 
 // signed mandate waiting to be relayed — persisted so it survives the
 // wallet-switch reload between the maker signing and the agent relaying
@@ -1302,13 +1303,12 @@ async function onObserverAttempt(): Promise<void> {
 
 // --- refresh ----------------------------------------------------------------
 
-async function refresh(): Promise<void> {
+async function refreshPass(): Promise<void> {
   // Capture the session for this pass: disconnecting (or switching wallets)
   // mid-refresh must not crash the in-flight pass on a null session, nor
   // paint a snapshot over the state the caller just reset.
   const s = session;
-  if (!s || !isDeployed || refreshing) return;
-  refreshing = true;
+  if (!s || !isDeployed) return;
   try {
     const [nQ, nM] = await Promise.all([countQuotes(s), countMatches(s)]);
     const nextQuotes: QuoteRow[] = [];
@@ -1373,9 +1373,28 @@ async function refresh(): Promise<void> {
   } catch (e) {
     // a pass that lost its session to a disconnect is expected — stay quiet
     if (session === s) log(`refresh failed: ${errText(e)}`, "err");
-  } finally {
-    refreshing = false;
   }
+}
+
+/**
+ * Refresh quotes/matches from chain. Explicit callers (after a tx) queue a
+ * fresh pass behind any in-flight one, so they always see post-tx state
+ * instead of being dropped by the 6s background tick (which used to lose a
+ * freshly sealed quote's side from the local side map). The background tick
+ * skips when a pass is already pending.
+ */
+function refresh(opts: { background?: boolean } = {}): Promise<void> {
+  if (opts.background && refreshPending > 0) return refreshChain;
+  refreshPending++;
+  refreshChain = refreshChain
+    .catch(() => {
+      /* a failed pass must not wedge the queue */
+    })
+    .then(async () => {
+      refreshPending--;
+      await refreshPass();
+    });
+  return refreshChain;
 }
 
 // --- init -------------------------------------------------------------------
@@ -1419,7 +1438,7 @@ function init(): void {
     .catch(() => {
       /* no RPC yet — the strip keeps its placeholders until connect */
     });
-  window.setInterval(() => void refresh(), 6000);
+  window.setInterval(() => void refresh({ background: true }), 6000);
   // live countdown for the per-wallet match cooldown (1s tick — the 6s
   // refresh alone makes the "wait Ns" text jump too slowly)
   window.setInterval(() => {

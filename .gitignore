@@ -29,6 +29,10 @@ demo/dist/
 video-build/audio/
 
 # E2E browser test-harness keys (testnet only, never commit)
+# The harness lives ONLY in demo/e2e-local/ — served by its own localhost-only
+# server (demo/e2e-local/harness-server.mjs), never copied into dist/, never
+# deployed. demo/public/harness/ is kept ignored as a belt-and-braces guard.
+demo/e2e-local/
 demo/.second-wallet.*
 demo/public/harness/
 

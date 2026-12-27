@@ -1,2 +1,4 @@
 # local E2E browser harness (testnet keys) — never ships
 demo/public/harness
+demo/e2e-local
+demo/.second-wallet.*
