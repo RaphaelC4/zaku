@@ -39,6 +39,13 @@ interface IConfidentialToken {
 ///         Never public: side, price, size, remaining, matched verdict,
 ///         fill price, fill size — until both makers open the match.
 ///
+///         v8 targeted RFQ: a quote may name ONE counterparty (`counterparty`
+///         on the quote, public by design). Only that maker may pair with it;
+///         zero means open to anyone. Matching an unnamed pair still ends in
+///         consent-to-open, so naming who may match you is what makes consent
+///         informed: an open quote can still be probed by an address you did
+///         not choose (docs/THREAT-MODEL.md §5.3).
+///
 /// @dev    Inherits ZamaBscConfig (chainId 56/97/31337), NOT
 ///         ZamaEthereumConfig — the Ethereum base reverts on chainId 97.
 contract ZakuPool is ZamaBscConfig {
@@ -46,6 +53,7 @@ contract ZakuPool is ZamaBscConfig {
         address maker;
         uint64 expiry;
         bool active; // maker-controlled: cancel only (matching never flips it)
+        address counterparty; // v8 targeted RFQ: zero = open; else only this maker may match
         ebool side; // true = BUY, encrypted
         euint64 price; // encrypted
         euint64 remaining; // encrypted remaining size; consumed on open
@@ -64,6 +72,7 @@ contract ZakuPool is ZamaBscConfig {
     ///      later pairs see the allocation earlier pairs already made, and
     ///      no public storage is written at match time.
     struct QView {
+        address counterparty;
         ebool side;
         euint64 price;
         euint64 rem;
@@ -184,18 +193,20 @@ contract ZakuPool is ZamaBscConfig {
     //
     //      FHE hides the terms; the EIP-712 signature binds them. The maker
     //      encrypts in their own wallet (they know the plaintexts) and signs
-    //      the exact handles + expiry; an agent may only RELAY that mandate.
-    //      Flip one byte of any handle, the expiry, or the maker → the
-    //      signature recovers to someone else → revert. No signature → no
-    //      quote through this path.
+    //      the exact handles + expiry (v8 also binds the named counterparty);
+    //      an agent may only RELAY that mandate.
+    //      Flip one byte of any handle, the expiry, the counterparty, or the
+    //      maker → the signature recovers to someone else → revert. No
+    //      signature → no quote through this path.
     //
     //      NOTE (honest limit): the signature binds the CIPHERTEXTS, not
     //      plaintext numbers — the contract cannot read plaintexts. The
     //      maker must therefore sign handles produced by their own wallet's
     //      encryption (the demo shows the plaintext terms next to the
     //      handles at signing time). See §7 for the full threat analysis.
-    bytes32 public constant MANDATE_TYPEHASH =
-        keccak256("QuoteMandate(address maker,bytes32 side,bytes32 price,bytes32 size,uint64 expiry)");
+    bytes32 public constant MANDATE_TYPEHASH = keccak256(
+        "QuoteMandate(address maker,address counterparty,bytes32 side,bytes32 price,bytes32 size,uint64 expiry)"
+    );
     bytes32 private constant _EIP712_DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
 
@@ -205,8 +216,10 @@ contract ZakuPool is ZamaBscConfig {
     /// @dev Replay guard: one mandate digest can create exactly one quote.
     mapping(bytes32 => bool) private _usedMandates;
 
-    event QuoteSubmitted(uint256 indexed quoteId, address indexed maker, uint64 expiry);
-    event QuoteSubmittedFor(uint256 indexed quoteId, address indexed maker, address indexed agent, uint64 expiry);
+    event QuoteSubmitted(uint256 indexed quoteId, address indexed maker, uint64 expiry, address counterparty);
+    event QuoteSubmittedFor(
+        uint256 indexed quoteId, address indexed maker, address indexed agent, uint64 expiry, address counterparty
+    );
     event QuoteCancelled(uint256 indexed quoteId);
     event MatchCreated(uint256 indexed matchId, uint256 indexed quoteA, uint256 indexed quoteB);
     event RevealRequested(uint256 indexed matchId, address indexed maker);
@@ -221,6 +234,8 @@ contract ZakuPool is ZamaBscConfig {
     event SettlementVoided(uint256 indexed matchId, address bondTo);
 
     error InvalidQuote();
+    error InvalidCounterparty();
+    error CounterpartyNotAllowed();
     error NotMaker();
     error SelfMatch();
     error Expired();
@@ -257,7 +272,23 @@ contract ZakuPool is ZamaBscConfig {
         );
     }
 
-    /// @notice Submit a sealed quote. All terms except expiry are encrypted.
+    /// @notice Submit a sealed quote, open to any counterparty (v5 ABI —
+    ///         forwards to the v8 path with counterparty = zero).
+    function submitQuote(
+        externalEbool side,
+        externalEuint64 price,
+        externalEuint64 size,
+        bytes calldata inputProof,
+        uint64 expiry
+    ) external returns (uint256 quoteId) {
+        quoteId = _submitQuote(side, price, size, inputProof, expiry, address(0));
+    }
+
+    /// @notice Submit a sealed quote. All terms except expiry and the
+    ///         optional counterparty are encrypted.
+    /// @param counterparty v8 targeted RFQ: the one maker allowed to match
+    ///                    this quote, or address(0) for open to anyone.
+    ///                    Public by design (it is the RFQ recipient).
     /// @dev    One input proof covers side, price and size (the Zama SDK
     ///         encrypts several values under a single proof). The proof binds
     ///         each encrypted input to (pool, sender): a front-running
@@ -267,10 +298,23 @@ contract ZakuPool is ZamaBscConfig {
         externalEuint64 price,
         externalEuint64 size,
         bytes calldata inputProof,
-        uint64 expiry
+        uint64 expiry,
+        address counterparty
     ) external returns (uint256 quoteId) {
+        quoteId = _submitQuote(side, price, size, inputProof, expiry, counterparty);
+    }
+
+    function _submitQuote(
+        externalEbool side,
+        externalEuint64 price,
+        externalEuint64 size,
+        bytes calldata inputProof,
+        uint64 expiry,
+        address counterparty
+    ) private returns (uint256 quoteId) {
         if (expiry <= block.timestamp) revert InvalidQuote();
-        quoteId = _storeQuote(msg.sender, side, price, size, inputProof, expiry);
+        if (counterparty == msg.sender) revert InvalidCounterparty();
+        quoteId = _storeQuote(msg.sender, side, price, size, inputProof, expiry, counterparty);
     }
 
     /// @notice Agent path: submit a quote on behalf of `maker`, authorized
@@ -281,9 +325,11 @@ contract ZakuPool is ZamaBscConfig {
     ///                    maker encrypts with the agent's address as the
     ///                    bound user, so only this agent can relay the proof
     /// @param expiry     the exact expiry the maker signed
-    /// @param mandate    EIP-712 signature over QuoteMandate(maker, side,
-    ///                    price, size, expiry) with domain (Zaku, 1, chainId,
-    ///                    this pool)
+    /// @param counterparty the exact named counterparty the maker signed
+    ///                    (address(0) = open)
+    /// @param mandate    EIP-712 signature over QuoteMandate(maker,
+    ///                    counterparty, side, price, size, expiry) with domain
+    ///                    (Zaku, 1, chainId, this pool)
     function submitQuoteFor(
         address maker,
         externalEbool side,
@@ -291,12 +337,14 @@ contract ZakuPool is ZamaBscConfig {
         externalEuint64 size,
         bytes calldata inputProof,
         uint64 expiry,
+        address counterparty,
         bytes calldata mandate
     ) external returns (uint256 quoteId) {
         if (maker == address(0) || expiry <= block.timestamp) revert InvalidQuote();
-        _consumeMandate(maker, side, price, size, expiry, mandate);
-        quoteId = _storeQuote(maker, side, price, size, inputProof, expiry);
-        emit QuoteSubmittedFor(quoteId, maker, msg.sender, expiry);
+        if (counterparty == maker) revert InvalidCounterparty();
+        _consumeMandate(maker, counterparty, side, price, size, expiry, mandate);
+        quoteId = _storeQuote(maker, side, price, size, inputProof, expiry, counterparty);
+        emit QuoteSubmittedFor(quoteId, maker, msg.sender, expiry, counterparty);
     }
 
     /// @dev Shared storage tail for both submission paths.
@@ -306,7 +354,8 @@ contract ZakuPool is ZamaBscConfig {
         externalEuint64 price,
         externalEuint64 size,
         bytes calldata inputProof,
-        uint64 expiry
+        uint64 expiry,
+        address counterparty
     ) private returns (uint256 quoteId) {
         // Verifies the proof against msg.sender (the direct caller): for
         // submitQuoteFor that is the agent, which only works if the maker
@@ -334,15 +383,20 @@ contract ZakuPool is ZamaBscConfig {
         FHE.allow(z, maker);
 
         quoteId = _quotes.length;
-        _quotes.push(Quote({maker: maker, expiry: expiry, active: true, side: s, price: p, remaining: z}));
-        emit QuoteSubmitted(quoteId, maker, expiry);
+        _quotes.push(
+            Quote({
+                maker: maker, expiry: expiry, active: true, counterparty: counterparty, side: s, price: p, remaining: z
+            })
+        );
+        emit QuoteSubmitted(quoteId, maker, expiry, counterparty);
     }
 
     /// @dev Verify + consume the maker's mandate. Any mismatch in maker,
-    ///      handle bytes, or expiry produces a different digest → recover
-    ///      fails → revert. A digest can be used exactly once.
+    ///      counterparty, handle bytes, or expiry produces a different
+    ///      digest → recover fails → revert. A digest can be used exactly once.
     function _consumeMandate(
         address maker,
+        address counterparty,
         externalEbool side,
         externalEuint64 price,
         externalEuint64 size,
@@ -353,6 +407,7 @@ contract ZakuPool is ZamaBscConfig {
             abi.encode(
                 MANDATE_TYPEHASH,
                 maker,
+                counterparty,
                 externalEbool.unwrap(side),
                 externalEuint64.unwrap(price),
                 externalEuint64.unwrap(size),
@@ -409,7 +464,9 @@ contract ZakuPool is ZamaBscConfig {
     ///         forced pairing is harmless — the caller learns nothing and
     ///         neither quote's public state changes (no burn: `active` only
     ///         ever flips on cancel). Self-matching is blocked to prevent
-    ///         wash trades.
+    ///         wash trades. v8 targeted RFQ: a quote that named a
+    ///         counterparty can only be paired with that maker — any other
+    ///         pairing reverts CounterpartyNotAllowed (the name is public).
     ///
     ///         FHE logic:
     ///         - buyer/seller price assignment via select on encrypted side
@@ -424,6 +481,8 @@ contract ZakuPool is ZamaBscConfig {
         Quote storage qb = _quotes[quoteIdB];
         if (!qa.active || !qb.active) revert Inactive();
         if (qa.maker == qb.maker) revert SelfMatch();
+        if (qa.counterparty != address(0) && qa.counterparty != qb.maker) revert CounterpartyNotAllowed();
+        if (qb.counterparty != address(0) && qb.counterparty != qa.maker) revert CounterpartyNotAllowed();
         if (block.timestamp > qa.expiry || block.timestamp > qb.expiry) revert Expired();
 
         (ebool matched, euint64 fillPrice, euint64 fillSize) = _computeFill(qa, qb);
@@ -452,10 +511,13 @@ contract ZakuPool is ZamaBscConfig {
     /// @dev    Permissionless like matchQuotes: a forced batch reveals
     ///         nothing and writes no public state at match time (the running
     ///         remaining lives in memory only). Same-maker pairs are skipped
-    ///         — addresses are public, so skipping leaks nothing — and if
-    ///         EVERY pair is same-maker the call reverts SelfMatch.
-    ///         Duplicate, unknown, inactive or expired IDs revert BEFORE any
-    ///         pair is built (all public state).
+    ///         — addresses are public, so skipping leaks nothing — and pairs
+    ///         blocked by a quote's named counterparty (v8 targeted RFQ) are
+    ///         skipped too. If NO pair is eligible the call reverts:
+    ///         CounterpartyNotAllowed when cross-maker pairs existed but all
+    ///         were blocked by a name, SelfMatch when every pair was
+    ///         same-maker. Duplicate, unknown, inactive or expired IDs revert
+    ///         BEFORE any pair is built (all public state).
     ///
     ///         Each resulting match is consent-gated exactly as before: both
     ///         makers must call reveal(), one match at a time.
@@ -470,13 +532,20 @@ contract ZakuPool is ZamaBscConfig {
         (QView[] memory qv, address[] memory mk) = _snapshotQuotes(quoteIds);
 
         uint256 base = _matches.length;
+        bool sawCrossMaker = false;
         for (uint256 i = 0; i < quoteIds.length; i++) {
             for (uint256 j = i + 1; j < quoteIds.length; j++) {
                 if (mk[i] == mk[j]) continue;
+                sawCrossMaker = true;
+                if (qv[i].counterparty != address(0) && qv[i].counterparty != mk[j]) continue;
+                if (qv[j].counterparty != address(0) && qv[j].counterparty != mk[i]) continue;
                 _batchPair(qv[i], qv[j], quoteIds[i], quoteIds[j]);
             }
         }
-        if (_matches.length == base) revert SelfMatch();
+        if (_matches.length == base) {
+            if (sawCrossMaker) revert CounterpartyNotAllowed();
+            revert SelfMatch();
+        }
     }
 
     /// @dev Public-state snapshot for batchCross: validates every ID once
@@ -498,7 +567,7 @@ contract ZakuPool is ZamaBscConfig {
             Quote storage q = _quotes[id];
             if (!q.active) revert Inactive();
             if (block.timestamp > q.expiry) revert Expired();
-            qv[i] = QView({side: q.side, price: q.price, rem: q.remaining});
+            qv[i] = QView({counterparty: q.counterparty, side: q.side, price: q.price, rem: q.remaining});
             mk[i] = q.maker;
         }
     }
@@ -878,8 +947,8 @@ contract ZakuPool is ZamaBscConfig {
         returns (ebool matched, euint64 fillPrice, euint64 fillSize)
     {
         return _fillPair(
-            QView({side: qa.side, price: qa.price, rem: qa.remaining}),
-            QView({side: qb.side, price: qb.price, rem: qb.remaining})
+            QView({counterparty: address(0), side: qa.side, price: qa.price, rem: qa.remaining}),
+            QView({counterparty: address(0), side: qb.side, price: qb.price, rem: qb.remaining})
         );
     }
 
@@ -927,6 +996,11 @@ contract ZakuPool is ZamaBscConfig {
     {
         Quote storage q = _quotes[quoteId];
         return (q.maker, q.expiry, q.active, q.side, q.price, q.remaining);
+    }
+
+    /// @notice v8 targeted RFQ: who may match this quote (zero = anyone).
+    function quoteCounterparty(uint256 quoteId) external view returns (address) {
+        return _quotes[quoteId].counterparty;
     }
 
     /// @notice Handles only — fill values decrypt for makers alone.

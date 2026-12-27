@@ -51,7 +51,9 @@
             <h3>What Zaku hides</h3>
             <p>
               Side, price and size stay ciphertext from seal to match. Only the
-              two counterparties ever decrypt a fill.
+              two counterparties ever decrypt a fill. Both sides become public at
+              settlement — in this demo only the seller locks, so the locker is the
+              seller and the other party is the buyer; price, size and fill stay sealed.
             </p>
           </div>
           <div class="story-card">
@@ -103,6 +105,26 @@
             <span>SIZE — USDT</span>
             <input id="sizeInput" type="text" inputmode="decimal" placeholder="100" autocomplete="off" />
           </label>
+          <p class="fineprint size-limit" id="sizeLimitHint">
+            demo shield is 1,000 USDC — fills up to 1,000 lock properly; a larger fill pulls a short receipt
+          </p>
+          <p class="fineprint warn size-limit" id="sizeLimitWarn" hidden>
+            above the 1,000 USDC demo shield — the lock step can only shield 1,000, so a fill this size will not lock properly in the demo
+          </p>
+
+          <label class="field">
+            <span>NAMED COUNTERPARTY — OPTIONAL (PUBLIC)</span>
+            <input
+              id="counterpartyInput"
+              type="text"
+              spellcheck="false"
+              placeholder="0x… wallet (blank = open to anyone)"
+              autocomplete="off"
+            />
+          </label>
+          <p class="fineprint size-limit" id="counterpartyHint">
+            name one wallet and only that wallet can match this quote — the name is public; blank keeps it open (anyone can pair it, both makers still consent before anything decrypts)
+          </p>
 
           <label class="field">
             <span>SEAL LIVES FOR</span>
@@ -146,6 +168,7 @@
                 <tr>
                   <th>ID</th>
                   <th>MAKER</th>
+                  <th>TARGET</th>
                   <th>EXPIRES</th>
                   <th>SIDE / PRICE / SIZE (CIPHERTEXT)</th>
                   <th>STATE</th>
@@ -154,13 +177,13 @@
               </thead>
               <tbody id="quoteList">
                 <tr class="empty-row">
-                  <td colspan="6">no quotes yet — seal one</td>
+                  <td colspan="7">no quotes yet — seal one</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="batch-row">
-            <p class="fineprint" id="batchHint">2–6 quotes → every cross-maker pair becomes a sealed match in ONE tx</p>
+            <p class="fineprint" id="batchHint">2–6 quotes → every eligible pair becomes a sealed match in ONE tx</p>
             <button id="batchBtn" class="btn btn-accent" disabled>CROSS BATCH</button>
           </div>
         </section>
@@ -170,7 +193,8 @@
           <h2><span class="step">4</span> TAPE &amp; ESCROW</h2>
           <p class="hint">
             both makers open the match → the fill decrypts for the pair only →
-            the seller locks it in escrow → release, refund or an arbiter ruling
+            the seller locks it in escrow → release, refund or an arbiter ruling ·
+            both sides become public at settlement
           </p>
           <div id="tapeList" class="tape">
             <div class="tape-empty">no matches yet — pick two quotes in step 3</div>
@@ -192,7 +216,7 @@
             <button id="mandateBtn" class="btn btn-accent" disabled>SIGN MANDATE (maker)</button>
             <button id="relayBtn" class="btn" disabled>RELAY QUOTE (agent)</button>
           </div>
-          <p class="fineprint" id="agentState">the maker signs EIP-712 over the exact handles — one mandate, one quote; the agent can relay it, never change it</p>
+          <p class="fineprint" id="agentState">the maker signs EIP-712 over the exact handles + named counterparty — one mandate, one quote; the agent can relay it, never change it</p>
         </section>
 
         <!-- OBSERVER -->
@@ -221,7 +245,8 @@
         quotes, matching and fills use FHE · the arbiter is a trusted role, stated in
         <a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">the threat model</a>
         · the pitch video (2:25) shows the earlier v4 settle flow — this demo runs
-        the v7 escrow (fixed-denomination shield, per-match receipt, buyer receipt check)
+        the v8 escrow (fixed-denomination shield, per-match receipt, receipt-gated
+        confirm, named-counterparty quotes, 1,000 USDC demo shield limit)
         · <a href="https://docs.zama.org" target="_blank" rel="noreferrer">docs.zama.org</a>
       </footer>
     </div>

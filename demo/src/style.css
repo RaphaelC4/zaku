@@ -428,6 +428,14 @@ body.pending .btn:not(:disabled) {
   margin: 12px 0 0;
 }
 
+.size-limit {
+  margin: -8px 0 14px;
+}
+
+.fineprint.warn {
+  color: var(--danger);
+}
+
 /* ---------- match ---------- */
 
 .match-row {

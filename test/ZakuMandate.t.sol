@@ -43,18 +43,19 @@ contract ZakuMandateTest is TestFhevm {
         return encryptValues(tvBool(side), tvUint64(price), tvUint64(size), address(pool), agent);
     }
 
-    function _signMandate(bytes32 sideH, bytes32 priceH, bytes32 sizeH, uint64 expiry, uint256 pk)
+    function _signMandate(address counterparty, bytes32 sideH, bytes32 priceH, bytes32 sizeH, uint64 expiry, uint256 pk)
         internal
         view
         returns (bytes memory)
     {
-        bytes32 structHash = keccak256(abi.encode(pool.MANDATE_TYPEHASH(), maker, sideH, priceH, sizeH, expiry));
+        bytes32 structHash =
+            keccak256(abi.encode(pool.MANDATE_TYPEHASH(), maker, counterparty, sideH, priceH, sizeH, expiry));
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", pool.domainSeparator(), structHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
         return abi.encodePacked(r, s, v);
     }
 
-    function _submitViaAgent(EncryptedInput memory input, uint64 expiry, bytes memory mandate)
+    function _submitViaAgent(EncryptedInput memory input, uint64 expiry, address counterparty, bytes memory mandate)
         internal
         returns (uint256 id)
     {
@@ -66,6 +67,7 @@ contract ZakuMandateTest is TestFhevm {
             input.externalEuint64At(2),
             input.inputProof(),
             expiry,
+            counterparty,
             mandate
         );
     }
@@ -76,6 +78,7 @@ contract ZakuMandateTest is TestFhevm {
         EncryptedInput memory input = _encryptForAgent(true, 100, 10);
         uint64 expiry = uint64(block.timestamp + 1 hours);
         bytes memory mandate = _signMandate(
+            address(0),
             externalEbool.unwrap(input.externalEboolAt(0)),
             externalEuint64.unwrap(input.externalEuint64At(1)),
             externalEuint64.unwrap(input.externalEuint64At(2)),
@@ -83,7 +86,7 @@ contract ZakuMandateTest is TestFhevm {
             makerPk
         );
 
-        uint256 id = _submitViaAgent(input, expiry, mandate);
+        uint256 id = _submitViaAgent(input, expiry, address(0), mandate);
 
         // The quote belongs to the MAKER, not the agent.
         (address qMaker, uint64 qExpiry, bool active,,,) = pool.getQuote(id);
@@ -97,13 +100,14 @@ contract ZakuMandateTest is TestFhevm {
         EncryptedInput memory buy = _encryptForAgent(true, 100, 6);
         uint64 expiry = uint64(block.timestamp + 1 hours);
         bytes memory mandate = _signMandate(
+            address(0),
             externalEbool.unwrap(buy.externalEboolAt(0)),
             externalEuint64.unwrap(buy.externalEuint64At(1)),
             externalEuint64.unwrap(buy.externalEuint64At(2)),
             expiry,
             makerPk
         );
-        uint256 buyId = _submitViaAgent(buy, expiry, mandate);
+        uint256 buyId = _submitViaAgent(buy, expiry, address(0), mandate);
 
         // …crosses bob's ordinary SELL.
         EncryptedInput memory sell = encryptValues(tvBool(false), tvUint64(90), tvUint64(6), address(pool), bob);
@@ -141,6 +145,7 @@ contract ZakuMandateTest is TestFhevm {
         EncryptedInput memory input = _encryptForAgent(true, 100, 10);
         uint64 signedExpiry = uint64(block.timestamp + 1 hours);
         bytes memory mandate = _signMandate(
+            address(0),
             externalEbool.unwrap(input.externalEboolAt(0)),
             externalEuint64.unwrap(input.externalEuint64At(1)),
             externalEuint64.unwrap(input.externalEuint64At(2)),
@@ -158,6 +163,7 @@ contract ZakuMandateTest is TestFhevm {
             input.externalEuint64At(2),
             input.inputProof(),
             signedExpiry + 1,
+            address(0),
             mandate
         );
     }
@@ -166,6 +172,7 @@ contract ZakuMandateTest is TestFhevm {
         EncryptedInput memory signedInput = _encryptForAgent(true, 100, 10);
         uint64 expiry = uint64(block.timestamp + 1 hours);
         bytes memory mandate = _signMandate(
+            address(0),
             externalEbool.unwrap(signedInput.externalEboolAt(0)),
             externalEuint64.unwrap(signedInput.externalEuint64At(1)),
             externalEuint64.unwrap(signedInput.externalEuint64At(2)),
@@ -185,6 +192,7 @@ contract ZakuMandateTest is TestFhevm {
             evil.externalEuint64At(2),
             evil.inputProof(),
             expiry,
+            address(0),
             mandate
         );
     }
@@ -195,6 +203,7 @@ contract ZakuMandateTest is TestFhevm {
         // mallory signs a mandate that claims maker is the maker — but the
         // signature recovers to mallory, not maker
         bytes memory mandate = _signMandate(
+            address(0),
             externalEbool.unwrap(input.externalEboolAt(0)),
             externalEuint64.unwrap(input.externalEuint64At(1)),
             externalEuint64.unwrap(input.externalEuint64At(2)),
@@ -211,6 +220,7 @@ contract ZakuMandateTest is TestFhevm {
             input.externalEuint64At(2),
             input.inputProof(),
             expiry,
+            address(0),
             mandate
         );
     }
@@ -228,6 +238,7 @@ contract ZakuMandateTest is TestFhevm {
             input.externalEuint64At(2),
             input.inputProof(),
             expiry,
+            address(0),
             hex"deadbeef"
         );
     }
@@ -236,6 +247,7 @@ contract ZakuMandateTest is TestFhevm {
         EncryptedInput memory input = _encryptForAgent(true, 100, 10);
         uint64 expiry = uint64(block.timestamp + 1 hours);
         bytes memory mandate = _signMandate(
+            address(0),
             externalEbool.unwrap(input.externalEboolAt(0)),
             externalEuint64.unwrap(input.externalEuint64At(1)),
             externalEuint64.unwrap(input.externalEuint64At(2)),
@@ -243,7 +255,7 @@ contract ZakuMandateTest is TestFhevm {
             makerPk
         );
 
-        _submitViaAgent(input, expiry, mandate);
+        _submitViaAgent(input, expiry, address(0), mandate);
 
         // same digest again — one mandate, one quote
         vm.prank(agent);
@@ -255,6 +267,7 @@ contract ZakuMandateTest is TestFhevm {
             input.externalEuint64At(2),
             input.inputProof(),
             expiry,
+            address(0),
             mandate
         );
     }
@@ -263,18 +276,127 @@ contract ZakuMandateTest is TestFhevm {
         EncryptedInput memory input = _encryptForAgent(true, 100, 10);
         uint64 expiry = uint64(block.timestamp + 1 hours);
         bytes memory mandate = _signMandate(
+            address(0),
             externalEbool.unwrap(input.externalEboolAt(0)),
             externalEuint64.unwrap(input.externalEuint64At(1)),
             externalEuint64.unwrap(input.externalEuint64At(2)),
             expiry,
             makerPk
         );
-        uint256 id = _submitViaAgent(input, expiry, mandate);
+        uint256 id = _submitViaAgent(input, expiry, address(0), mandate);
 
         // agent authority is SUBMIT-ONLY — cancellation stays with the maker
         vm.prank(agent);
         vm.expectRevert(ZakuPool.NotMaker.selector);
         pool.cancelQuote(id);
+    }
+
+    // --- v8 targeted RFQ: the mandate binds the named counterparty ----------
+
+    function test_mandateBindsCounterparty() public {
+        EncryptedInput memory input = _encryptForAgent(true, 100, 10);
+        uint64 expiry = uint64(block.timestamp + 1 hours);
+        // maker signed a quote addressed to bob…
+        bytes memory mandate = _signMandate(
+            bob,
+            externalEbool.unwrap(input.externalEboolAt(0)),
+            externalEuint64.unwrap(input.externalEuint64At(1)),
+            externalEuint64.unwrap(input.externalEuint64At(2)),
+            expiry,
+            makerPk
+        );
+
+        // …the agent cannot redirect it to mallory (digest changes → bad signer)
+        vm.prank(agent);
+        vm.expectRevert(ZakuPool.InvalidSignature.selector);
+        pool.submitQuoteFor(
+            maker,
+            input.externalEboolAt(0),
+            input.externalEuint64At(1),
+            input.externalEuint64At(2),
+            input.inputProof(),
+            expiry,
+            mallory,
+            mandate
+        );
+
+        // relaying it exactly as signed works and stores the target
+        uint256 id = _submitViaAgent(input, expiry, bob, mandate);
+        assertEq(pool.quoteCounterparty(id), bob, "named counterparty stored");
+    }
+
+    function test_mandateCannotNameMaker() public {
+        EncryptedInput memory input = _encryptForAgent(true, 100, 10);
+        uint64 expiry = uint64(block.timestamp + 1 hours);
+        bytes memory mandate = _signMandate(
+            maker,
+            externalEbool.unwrap(input.externalEboolAt(0)),
+            externalEuint64.unwrap(input.externalEuint64At(1)),
+            externalEuint64.unwrap(input.externalEuint64At(2)),
+            expiry,
+            makerPk
+        );
+
+        vm.prank(agent);
+        vm.expectRevert(ZakuPool.InvalidCounterparty.selector);
+        pool.submitQuoteFor(
+            maker,
+            input.externalEboolAt(0),
+            input.externalEuint64At(1),
+            input.externalEuint64At(2),
+            input.inputProof(),
+            expiry,
+            maker,
+            mandate
+        );
+    }
+
+    function test_mandateTargetedQuoteOnlyMatchesNamedMaker() public {
+        // maker's agent-submitted SELL names bob as the only allowed buyer
+        EncryptedInput memory sell = _encryptForAgent(false, 100, 6);
+        uint64 expiry = uint64(block.timestamp + 1 hours);
+        bytes memory mandate = _signMandate(
+            bob,
+            externalEbool.unwrap(sell.externalEboolAt(0)),
+            externalEuint64.unwrap(sell.externalEuint64At(1)),
+            externalEuint64.unwrap(sell.externalEuint64At(2)),
+            expiry,
+            makerPk
+        );
+        uint256 sellId = _submitViaAgent(sell, expiry, bob, mandate);
+
+        // mallory's crossing BUY is turned away
+        EncryptedInput memory buy = encryptValues(tvBool(true), tvUint64(110), tvUint64(6), address(pool), mallory);
+        vm.prank(mallory);
+        uint256 malloryBuy = pool.submitQuote(
+            buy.externalEboolAt(0),
+            buy.externalEuint64At(1),
+            buy.externalEuint64At(2),
+            buy.inputProof(),
+            uint64(block.timestamp + 1 hours)
+        );
+        vm.expectRevert(ZakuPool.CounterpartyNotAllowed.selector);
+        pool.matchQuotes(sellId, malloryBuy);
+
+        // bob's BUY is the named counterparty and matches normally
+        EncryptedInput memory bobBuy = encryptValues(tvBool(true), tvUint64(100), tvUint64(6), address(pool), bob);
+        vm.prank(bob);
+        uint256 buyId = pool.submitQuote(
+            bobBuy.externalEboolAt(0),
+            bobBuy.externalEuint64At(1),
+            bobBuy.externalEuint64At(2),
+            bobBuy.inputProof(),
+            uint64(block.timestamp + 1 hours)
+        );
+        pool.matchQuotes(sellId, buyId);
+        vm.prank(maker);
+        pool.reveal(0);
+        vm.prank(bob);
+        pool.reveal(0);
+        (,, ebool matched, euint64 fillPrice, euint64 fillSize) = pool.getMatch(0);
+        assertTrue(decrypt(matched, address(pool), makerPk), "named pair fills");
+        assertEq(decrypt(fillPrice, address(pool), makerPk), 100, "midpoint 100/100");
+        assertEq(decrypt(fillSize, address(pool), makerPk), 6, "min size");
     }
 
     // --- external wrapper for the negative decrypt check --------------------

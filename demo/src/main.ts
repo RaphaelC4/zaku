@@ -74,6 +74,8 @@ const sideBuy = $<HTMLButtonElement>("#sideBuy");
 const sideSell = $<HTMLButtonElement>("#sideSell");
 const rateInput = $<HTMLInputElement>("#rateInput");
 const sizeInput = $<HTMLInputElement>("#sizeInput");
+const sizeLimitWarn = $<HTMLElement>("#sizeLimitWarn");
+const counterpartyInput = $<HTMLInputElement>("#counterpartyInput");
 const ttlSelect = $<HTMLSelectElement>("#ttlSelect");
 const sealBtn = $<HTMLButtonElement>("#sealBtn");
 
@@ -183,7 +185,13 @@ const MANDATE_KEY = "zaku.mandate";
 function loadMandate(): MandateBundle | null {
   try {
     const raw = localStorage.getItem(MANDATE_KEY);
-    return raw ? (JSON.parse(raw) as MandateBundle) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MandateBundle;
+    // v8 mandates sign the named counterparty; a v7 bundle has none and its
+    // signature would not verify against v8 — drop it instead of relaying a
+    // doomed mandate.
+    if (typeof parsed?.counterparty !== "string") return null;
+    return parsed;
   } catch {
     return null;
   }
@@ -213,13 +221,70 @@ function errText(e: unknown): string {
   return String(e);
 }
 
-/** The contract's MatchRateLimited custom error as a human sentence. */
+/** The contract's custom errors as human sentences. */
 function matchErrText(e: unknown): string {
   const t = errText(e);
   if (t.includes("MatchRateLimited")) {
     return `cooldown — the pool allows one match attempt per ${MATCH_COOLDOWN_S}s per wallet; retry in a moment`;
   }
+  if (t.includes("CounterpartyNotAllowed")) {
+    return "counterparty not allowed — a named quote can only match the wallet it names (the target is public on the quote)";
+  }
+  if (t.includes("InvalidCounterparty")) {
+    return "a quote cannot name its own maker as counterparty";
+  }
+  if (t.includes("SelfMatch")) {
+    return "same maker — pick a quote from another wallet";
+  }
   return t;
+}
+
+function isZeroAddr(a: string): boolean {
+  return a.toLowerCase() === ZERO_ADDRESS;
+}
+
+/**
+ * Parse the optional named-counterparty field. Blank = open (zero address);
+ * otherwise a 0x address that is not the maker (the contract rejects self).
+ */
+function parseCounterparty(raw: string, maker: string): `0x${string}` {
+  const v = raw.trim();
+  if (v === "") return ZERO_ADDRESS as `0x${string}`;
+  if (!ADDR_RE.test(v)) throw new Error("counterparty: enter a 0x… address, or leave blank for an open quote");
+  if (v.toLowerCase() === maker.toLowerCase()) {
+    throw new Error("counterparty: name another wallet — a quote cannot target its own maker");
+  }
+  return v as `0x${string}`;
+}
+
+/** Can these two quotes be paired on-chain? (mirrors matchQuotes checks) */
+function pairEligible(a: QuoteRow, b: QuoteRow): boolean {
+  if (a.maker.toLowerCase() === b.maker.toLowerCase()) return false;
+  if (!isZeroAddr(a.counterparty) && a.counterparty.toLowerCase() !== b.maker.toLowerCase()) return false;
+  if (!isZeroAddr(b.counterparty) && b.counterparty.toLowerCase() !== a.maker.toLowerCase()) return false;
+  return true;
+}
+
+/** Quote-table target cell: OPEN, or the named counterparty (short). */
+function targetLabel(q: QuoteRow): string {
+  if (isZeroAddr(q.counterparty)) return `<span class="state-consumed">OPEN</span>`;
+  const mine = session !== null && q.counterparty.toLowerCase() === session.account.toLowerCase();
+  return mine ? `<span class="mine">${short(q.counterparty)} (you)</span>` : short(q.counterparty);
+}
+
+/**
+ * v8 honesty hint: the demo shield mints/wraps a fixed 1,000 USDC, so a
+ * fill above that cannot be pulled in full — the lock receipt comes up
+ * short. Flag it on the form instead of letting it fail silently later.
+ */
+function updateSizeLimit(): void {
+  let over = false;
+  try {
+    over = toScaled6(sizeInput.value, "size") > SETTLE_SHIELD;
+  } catch {
+    over = false;
+  }
+  sizeLimitWarn.hidden = !over;
 }
 
 function toScaled6(input: string, label: string): bigint {
@@ -338,20 +403,34 @@ function updateBatchBar(ready: boolean): void {
   const gone = sel.find((q) => !q.active);
   const stale = sel.find((q) => Number(q.expiry) <= Date.now() / 1000);
   const oneMaker = sel.length > 0 && new Set(sel.map((q) => q.maker.toLowerCase())).size === 1;
+  // v8 targeted RFQ: count the pairs the contract will actually accept —
+  // cross-maker AND allowed by both quotes' named counterparties.
+  let eligible = 0;
+  for (let i = 0; i < sel.length; i++) {
+    for (let j = i + 1; j < sel.length; j++) {
+      if (pairEligible(sel[i], sel[j])) eligible++;
+    }
+  }
 
   let why: string;
   const cdSecs = Math.ceil((matchCooldownUntil - Date.now()) / 1000);
   if (cdSecs > 0) {
     why = `match cooldown ${cdSecs}s — the pool allows one match attempt per ${MATCH_COOLDOWN_S}s per wallet`;
-  } else if (n === 0) why = "2–6 quotes → every cross-maker pair becomes a sealed match in ONE tx";
+  } else if (n === 0) why = "2–6 quotes → every eligible pair becomes a sealed match in ONE tx";
   else if (n === 1) why = "pick at least one more sealed quote";
   else if (gone) why = `Q#${gone.id} is no longer active — untick it`;
   else if (stale) why = `Q#${stale.id} has expired — untick it`;
   else if (oneMaker) why = "all selected quotes are one maker — no pair can cross";
-  else why = `${n} quotes · every cross-maker pair becomes a sealed match in one tx — verdicts stay sealed until both makers open`;
+  else if (eligible === 0) {
+    why = "no eligible pair — a named quote only matches the wallet it names; untick it or add that wallet's quote";
+  } else {
+    why = `${n} quotes · ${eligible} eligible pair${eligible === 1 ? "" : "s"} → sealed match${
+      eligible === 1 ? "" : "es"
+    } in one tx — verdicts stay sealed until both makers open`;
+  }
 
   batchHint.textContent = why;
-  batchBtn.disabled = !(ready && cdSecs <= 0 && n >= 2 && !gone && !stale && !oneMaker);
+  batchBtn.disabled = !(ready && cdSecs <= 0 && n >= 2 && !gone && !stale && !oneMaker && eligible > 0);
 }
 
 /** Agent panel: mandate ready? connected wallet the right one? expired? */
@@ -364,7 +443,7 @@ function updateAgentState(): void {
   if (!mandate) {
     relayBtn.disabled = true;
     agentState.textContent =
-      "the maker signs EIP-712 over the exact handles — one mandate, one quote; the agent can relay it, never change it";
+      "the maker signs EIP-712 over the exact handles + named counterparty — one mandate, one quote; the agent can relay it, never change it";
     return;
   }
   const expired = Date.now() / 1000 > Number(mandate.expiry);
@@ -372,7 +451,7 @@ function updateAgentState(): void {
     relayBtn.disabled = true;
     agentState.textContent = `mandate ready — maker ${short(mandate.maker)} → agent ${short(
       mandate.agent,
-    )} · connect the agent wallet to relay (it survives the reload)`;
+    )} · target ${isZeroAddr(mandate.counterparty) ? "open" : short(mandate.counterparty)} · connect the agent wallet to relay (it survives the reload)`;
     return;
   }
   const isAgent = session.account.toLowerCase() === mandate.agent.toLowerCase();
@@ -390,7 +469,7 @@ function updateAgentState(): void {
 
 function renderQuotes(): void {
   if (quotes.length === 0) {
-    quoteList.innerHTML = `<tr class="empty-row"><td colspan="6">no quotes yet — seal one</td></tr>`;
+    quoteList.innerHTML = `<tr class="empty-row"><td colspan="7">no quotes yet — seal one</td></tr>`;
     return;
   }
 
@@ -417,6 +496,7 @@ function renderQuotes(): void {
       return `<tr>
         <td class="mono-strong">#${q.id}</td>
         <td>${makerLabel}</td>
+        <td>${targetLabel(q)}</td>
         <td>${fmtExpiry(q.expiry)}</td>
         <td class="handle"><b>side</b> ${short(q.side, 4)} · <b>price</b> ${short(q.price, 4)} · <b>size</b> ${short(q.remaining, 4)}</td>
         <td>${state}</td>
@@ -529,6 +609,11 @@ function renderTape(): void {
         } else if (e.state === 0) {
           if (seller) {
             actions.push(`<button class="btn btn-ghost" data-lock="${m.id}">LOCK IN ESCROW</button>`);
+            if (rev.fillSize > SETTLE_SHIELD) {
+              actions.push(
+                `<span class="tape-void">fill ${fmtSize(rev.fillSize)} USDT is above the ${fmtSize(SETTLE_SHIELD)} USDC demo shield — the lock can only pull 1,000, so the receipt will be short</span>`,
+              );
+            }
           } else if (party) {
             actions.push(`<span class="tape-void">waiting for the seller to lock the fill</span>`);
           }
@@ -539,7 +624,20 @@ function renderTape(): void {
           } else if (mineIdx >= 0 && conf[mineIdx]) {
             actions.push(`<span class="tape-void">you attested — waiting for the other side</span>`);
           } else if (mineIdx >= 0) {
-            actions.push(`<button class="btn btn-ghost" data-confirm="${m.id}">CONFIRM NGN PAID</button>`);
+            // v8 hard gate: CONFIRM NGN PAID stays disabled until this wallet's
+            // receipt check shows the escrow holds at least the full fill.
+            const covers = rec !== undefined && rec >= rev.fillSize;
+            if (covers) {
+              actions.push(`<button class="btn btn-ghost" data-confirm="${m.id}">CONFIRM NGN PAID</button>`);
+            } else {
+              const why =
+                rec === undefined
+                  ? "CHECK RECEIPT first — CONFIRM NGN PAID unlocks only when the receipt covers the fill"
+                  : `receipt is short (${fmtSize(rec)} &lt; ${fmtSize(rev.fillSize)} USDT) — do not pay naira, dispute instead`;
+              actions.push(
+                `<button class="btn btn-ghost" data-confirm="${m.id}" disabled>CONFIRM NGN PAID</button><span class="tape-void">${why}</span>`,
+              );
+            }
           }
           if (poolConfig && left <= 0 && !bothAttested && !payerClaimed) {
             actions.push(`<button class="btn btn-ghost" data-refund="${m.id}">REFUND TO SELLER</button>`);
@@ -633,6 +731,11 @@ function renderObserver(): void {
   for (const q of quotes) {
     lines.push(`QUOTE #${q.id}`);
     lines.push(`  maker   ${q.maker}`);
+    lines.push(
+      isZeroAddr(q.counterparty)
+        ? `  target  open — any maker may pair   ← no named counterparty`
+        : `  target  ${q.counterparty}   ← named counterparty, public by design`,
+    );
     lines.push(`  expiry  ${fmtExpiry(q.expiry)}   active: ${q.active}`);
     lines.push(`  side    ${q.side}   ← bytes32 ciphertext`);
     lines.push(`  price   ${q.price}   ← bytes32 ciphertext`);
@@ -648,13 +751,18 @@ function renderObserver(): void {
     lines.push(`  verdict ${m.matched}   ← ciphertext, granted to the 2 makers only after BOTH open`);
     lines.push(`  fill    ${m.fillPrice} / ${m.fillSize}   ← ciphertext, granted to the 2 makers only after BOTH open`);
     if (e.state !== 0) {
-      lines.push(`  escrow  locker ${e.locker} · ${ESCROW_LABEL[e.state]} · receipt ${e.receipt}`);
+      lines.push(
+        `  escrow  locker ${e.locker} (seller; the other party is the buyer) · ${ESCROW_LABEL[e.state]} · receipt ${e.receipt}`,
+      );
     }
     lines.push("");
   }
-  lines.push("public: addresses · timing · handles · events · open-consent flags");
-  lines.push("public on lock: the locker address — in this demo only the seller locks, so the seller role is public");
-  lines.push("never public (until both open): side · price · size · verdict · fill");
+  lines.push("public: addresses · timing · handles · events · open-consent flags · named counterparties");
+  lines.push(
+    "public at settlement: BOTH sides — in this demo only the seller locks, so the locker is the seller and the other party is the buyer",
+  );
+  lines.push("sealed until both open: side · price · size · verdict · fill");
+  lines.push("still sealed at settlement: price · size · fill");
 
   observerData.textContent = lines.join("\n");
 }
@@ -758,10 +866,16 @@ async function onSeal(): Promise<void> {
     const rate = toScaled6(rateInput.value, "rate");
     const size = toScaled6(sizeInput.value, "size");
     const ttl = Number(ttlSelect.value);
+    const counterparty = parseCounterparty(counterpartyInput.value, session.account);
 
     log("encrypting your price, side and size in the browser — the chain never receives them in the clear…");
-    const tx = await sealQuote(session, side, rate, size, ttl);
-    log(`sealed a ${side} of ${fmtSize(size)} USDT at ${fmtRate(rate)} — tx ${short(tx)}`, "ok");
+    const tx = await sealQuote(session, side, rate, size, ttl, counterparty);
+    log(
+      `sealed a ${side} of ${fmtSize(size)} USDT at ${fmtRate(rate)}${
+        isZeroAddr(counterparty) ? " (open to anyone)" : ` — named counterparty ${short(counterparty)}`
+      } — tx ${short(tx)}`,
+      "ok",
+    );
     await waitOk(session, tx);
     log("quote sealed — the chain holds ciphertext handles only", "ok");
     await refresh();
@@ -772,7 +886,7 @@ async function onSeal(): Promise<void> {
       }
     }
   } catch (e) {
-    log(`seal failed: ${errText(e)}`, "err");
+    log(`seal failed: ${matchErrText(e)}`, "err");
   }
 }
 
@@ -789,16 +903,22 @@ async function onSignMandate(): Promise<void> {
     const rate = toScaled6(rateInput.value, "rate");
     const size = toScaled6(sizeInput.value, "size");
     const ttl = Number(ttlSelect.value);
+    const counterparty = parseCounterparty(counterpartyInput.value, session.account);
 
     log("encrypting terms bound to the agent's address…");
-    const bundle = await signMandate(session, agent, side, rate, size, ttl);
+    const bundle = await signMandate(session, agent, side, rate, size, ttl, counterparty);
     mandate = bundle;
     localStorage.setItem(MANDATE_KEY, JSON.stringify(bundle));
-    log(`mandate signed (EIP-712) — ${side} ${fmtSize(size)} USDT @ ${fmtRate(rate)} bound to agent ${short(agent)}`, "ok");
+    log(
+      `mandate signed (EIP-712) — ${side} ${fmtSize(size)} USDT @ ${fmtRate(rate)}${
+        isZeroAddr(counterparty) ? " (open)" : ` → target ${short(counterparty)}`
+      } bound to agent ${short(agent)}`,
+      "ok",
+    );
     log("the agent can relay this exact quote — and nothing else. switch wallets to relay", "ok");
     updateAgentState();
   } catch (e) {
-    log(`mandate failed: ${errText(e)}`, "err");
+    log(`mandate failed: ${matchErrText(e)}`, "err");
   }
 }
 
@@ -814,7 +934,12 @@ async function onRelay(): Promise<void> {
     log(`relaying as agent — submitQuoteFor(maker ${short(m.maker)})…`);
     const tx = await relayMandate(session, m);
     await waitOk(session, tx);
-    log(`quote relayed — QuoteSubmittedFor: maker ${short(m.maker)} · agent ${short(session.account)} · tx ${short(tx)}`, "ok");
+    log(
+      `quote relayed — QuoteSubmittedFor: maker ${short(m.maker)} · agent ${short(session.account)}${
+        isZeroAddr(m.counterparty) ? "" : ` · target ${short(m.counterparty)}`
+      } · tx ${short(tx)}`,
+      "ok",
+    );
     mandate = null;
     localStorage.removeItem(MANDATE_KEY);
     await refresh();
@@ -827,7 +952,7 @@ async function onRelay(): Promise<void> {
     renderAll();
     updateAgentState();
   } catch (e) {
-    log(`relay failed: ${errText(e)}`, "err");
+    log(`relay failed: ${matchErrText(e)}`, "err");
   }
 }
 
@@ -837,6 +962,16 @@ async function onMatch(): Promise<void> {
     const a = Number(matchA.value);
     const b = Number(matchB.value);
     if (!Number.isInteger(a) || !Number.isInteger(b)) throw new Error("pick two quote ids");
+    // pre-check the public rules so a doomed tx is never signed (the chain
+    // enforces the same checks regardless)
+    const qa = quotes.find((q) => q.id === a);
+    const qb = quotes.find((q) => q.id === b);
+    if (qa && qb && a !== b && !pairEligible(qa, qb)) {
+      if (qa.maker.toLowerCase() === qb.maker.toLowerCase()) {
+        throw new Error("same maker — pick a quote from another wallet");
+      }
+      throw new Error("counterparty not allowed — a named quote only matches the wallet it names");
+    }
     log(`matching Q#${a} × Q#${b} on ciphertext…`);
     const tx = await runMatch(session, a, b);
     await waitOk(session, tx);
@@ -990,6 +1125,12 @@ async function onLock(id: number): Promise<void> {
   if (!m || !rev || !rev.matched) return;
 
   try {
+    if (rev.fillSize > SETTLE_SHIELD) {
+      log(
+        `warning: fill ${fmtSize(rev.fillSize)} USDT is above the ${fmtSize(SETTLE_SHIELD)} USDC demo shield — the lock can only pull 1,000, so the receipt will be short; the buyer should dispute instead of paying`,
+        "err",
+      );
+    }
     log(`escrow: shielding a fixed ${fmtSize(SETTLE_SHIELD)} cUSDCMock into an encrypted balance (same amount for every trade — never the fill size)…`);
     await shieldForSettlement(session);
     log("shielded — the balance is a ciphertext handle now, not a number; the shield tx did not reveal your trade size", "ok");
@@ -1122,6 +1263,17 @@ async function onReceipt(id: number): Promise<void> {
  */
 async function onConfirm(id: number): Promise<void> {
   if (!session) return;
+  const rev = reveals.get(id);
+  const rec = receipts.get(id);
+  // v8 defensive guard: the button is rendered disabled until the receipt
+  // covers the fill, and this check stops any other path from attesting early.
+  if (!rev || !rev.matched || rec === undefined || rec < rev.fillSize) {
+    log(
+      "CONFIRM NGN PAID is locked — CHECK RECEIPT first; it unlocks only when the escrow receipt covers the fill",
+      "err",
+    );
+    return;
+  }
   try {
     log(`confirming the NGN leg for match #${id} — on-chain attestation (records the off-chain payment, does not enforce it)…`);
     const tx = await runConfirmSettlement(session, id);
@@ -1151,14 +1303,19 @@ async function onObserverAttempt(): Promise<void> {
 // --- refresh ----------------------------------------------------------------
 
 async function refresh(): Promise<void> {
-  if (!session || !isDeployed || refreshing) return;
+  // Capture the session for this pass: disconnecting (or switching wallets)
+  // mid-refresh must not crash the in-flight pass on a null session, nor
+  // paint a snapshot over the state the caller just reset.
+  const s = session;
+  if (!s || !isDeployed || refreshing) return;
   refreshing = true;
   try {
-    const [nQ, nM] = await Promise.all([countQuotes(session), countMatches(session)]);
+    const [nQ, nM] = await Promise.all([countQuotes(s), countMatches(s)]);
     const nextQuotes: QuoteRow[] = [];
-    for (let i = 0; i < nQ; i++) nextQuotes.push(await readQuote(session, i));
+    for (let i = 0; i < nQ; i++) nextQuotes.push(await readQuote(s, i));
     const nextMatches: MatchRow[] = [];
-    for (let i = 0; i < nM; i++) nextMatches.push(await readMatch(session, i));
+    for (let i = 0; i < nM; i++) nextMatches.push(await readMatch(s, i));
+    if (session !== s) return;
     // public consent flags: has each maker asked to open this match?
     const nextOpens = new Map<number, [boolean, boolean]>();
     const nextConf = new Map<number, [boolean, boolean]>();
@@ -1167,8 +1324,8 @@ async function refresh(): Promise<void> {
       const qb = nextQuotes.find((q) => q.id === m.quoteB);
       if (!qa || !qb) continue;
       const [a, b] = await Promise.all([
-        hasRevealed(session, m.id, qa.maker),
-        hasRevealed(session, m.id, qb.maker),
+        hasRevealed(s, m.id, qa.maker),
+        hasRevealed(s, m.id, qb.maker),
       ]);
       nextOpens.set(m.id, [a, b]);
       // settlement attestation flags only exist once the match is open —
@@ -1177,42 +1334,45 @@ async function refresh(): Promise<void> {
         m.id,
         a && b
           ? await Promise.all([
-              hasConfirmedSettlement(session, m.id, qa.maker),
-              hasConfirmedSettlement(session, m.id, qb.maker),
+              hasConfirmedSettlement(s, m.id, qa.maker),
+              hasConfirmedSettlement(s, m.id, qb.maker),
             ])
           : [false, false],
       );
     }
+    // v5 escrow rows — one read per match, plus the deployment params once
+    const nextEscrows = new Map<number, EscrowRow>();
+    for (const m of nextMatches) {
+      try {
+        nextEscrows.set(m.id, await readEscrow(s, m.id));
+      } catch {
+        // a pre-v5 build behind this env var has no escrow getter — treat
+        // every match as "never locked" instead of failing the whole refresh
+      }
+    }
+    let nextPoolConfig = poolConfig;
+    if (!nextPoolConfig) {
+      try {
+        nextPoolConfig = await readPoolConfig(s);
+      } catch {
+        // a v4 build behind this env var has no escrow getters — the tape
+        // simply shows no escrow and the lock button stays away
+      }
+    }
+    if (session !== s) return;
     quotes = nextQuotes;
     matches = nextMatches;
     opens.clear();
     for (const [k, v] of nextOpens) opens.set(k, v);
     settleConf.clear();
     for (const [k, v] of nextConf) settleConf.set(k, v);
-
-    // v5 escrow rows — one read per match, plus the deployment params once
-    const nextEscrows = new Map<number, EscrowRow>();
-    for (const m of nextMatches) {
-      try {
-        nextEscrows.set(m.id, await readEscrow(session, m.id));
-      } catch {
-        // a pre-v5 build behind this env var has no escrow getter — treat
-        // every match as "never locked" instead of failing the whole refresh
-      }
-    }
     escrows.clear();
     for (const [k, v] of nextEscrows) escrows.set(k, v);
-    if (!poolConfig) {
-      try {
-        poolConfig = await readPoolConfig(session);
-      } catch {
-        // a v4 build behind this env var has no escrow getters — the tape
-        // simply shows no escrow and the lock button stays away
-      }
-    }
+    poolConfig = nextPoolConfig;
     renderAll();
   } catch (e) {
-    log(`refresh failed: ${errText(e)}`, "err");
+    // a pass that lost its session to a disconnect is expected — stay quiet
+    if (session === s) log(`refresh failed: ${errText(e)}`, "err");
   } finally {
     refreshing = false;
   }
@@ -1228,6 +1388,7 @@ function init(): void {
 
   sideBuy.addEventListener("click", () => setSide("BUY"));
   sideSell.addEventListener("click", () => setSide("SELL"));
+  sizeInput.addEventListener("input", updateSizeLimit);
   connectBtn.addEventListener("click", () => guard(onConnect));
   sealBtn.addEventListener("click", () => guard(onSeal));
   matchBtn.addEventListener("click", () => guard(onMatch));
@@ -1245,6 +1406,7 @@ function init(): void {
   // a pending mandate implies its agent — keep the field in sync after reload
   if (mandate && !agentInput.value.trim()) agentInput.value = mandate.agent;
 
+  updateSizeLimit();
   updateButtons();
   renderStatus();
   // deployment params are not session state — read them straight from the

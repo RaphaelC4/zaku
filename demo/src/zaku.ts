@@ -3,6 +3,8 @@
 // public-decryption attempt. v2 consent-to-open: a match decrypts nothing
 // until BOTH makers call reveal(). v5 settlement escrow: the fill is held
 // by the pool and only moves on release / refund / arbiter ruling.
+// v8 targeted RFQ: a quote may name the one counterparty allowed to match
+// it (zero address = open).
 
 import { createPublicClient, http, type PublicClient } from "viem";
 import { bscTestnet as viemBscTestnet } from "viem/chains";
@@ -30,6 +32,7 @@ export const ZAKU_ABI = [
       { name: "size", type: "bytes32" },
       { name: "inputProof", type: "bytes" },
       { name: "expiry", type: "uint64" },
+      { name: "counterparty", type: "address" },
     ],
     outputs: [{ name: "quoteId", type: "uint256" }],
   },
@@ -44,6 +47,7 @@ export const ZAKU_ABI = [
       { name: "size", type: "bytes32" },
       { name: "inputProof", type: "bytes" },
       { name: "expiry", type: "uint64" },
+      { name: "counterparty", type: "address" },
       { name: "mandate", type: "bytes" },
     ],
     outputs: [{ name: "quoteId", type: "uint256" }],
@@ -229,6 +233,13 @@ export const ZAKU_ABI = [
   },
   {
     type: "function",
+    name: "quoteCounterparty",
+    stateMutability: "view",
+    inputs: [{ name: "quoteId", type: "uint256" }],
+    outputs: [{ name: "", type: "address" }],
+  },
+  {
+    type: "function",
     name: "getMatch",
     stateMutability: "view",
     inputs: [{ name: "matchId", type: "uint256" }],
@@ -349,6 +360,8 @@ export interface QuoteRow {
   maker: `0x${string}`;
   expiry: bigint;
   active: boolean;
+  /** v8 targeted RFQ: named counterparty (zero address = open to anyone). */
+  counterparty: `0x${string}`;
   side: `0x${string}`;
   price: `0x${string}`;
   remaining: `0x${string}`;
@@ -408,13 +421,17 @@ export interface PoolConfig {
 
 // --- operations -------------------------------------------------------------
 
-/** Encrypt the three quote terms in-browser and submit them as one sealed quote. */
+/**
+ * Encrypt the three quote terms in-browser and submit them as one sealed
+ * quote. `counterparty` is the optional named target (zero = open).
+ */
 export async function sealQuote(
   session: Session,
   side: "BUY" | "SELL",
   rateScaled: bigint,
   sizeScaled: bigint,
   ttlSeconds: number,
+  counterparty: `0x${string}`,
 ): Promise<`0x${string}`> {
   const { encryptedValues, inputProof } = await session.sdk.encrypt({
     values: [
@@ -432,7 +449,14 @@ export async function sealQuote(
     address: ZAKU_ADDRESS,
     abi: ZAKU_ABI,
     functionName: "submitQuote",
-    args: [encryptedValues[0]!, encryptedValues[1]!, encryptedValues[2]!, inputProof, expiry],
+    args: [
+      encryptedValues[0]!,
+      encryptedValues[1]!,
+      encryptedValues[2]!,
+      inputProof,
+      expiry,
+      counterparty,
+    ],
     account: session.account,
     chain: session.walletClient.chain,
   });
@@ -451,6 +475,8 @@ export interface MandateBundle {
   side: `0x${string}`;
   price: `0x${string}`;
   size: `0x${string}`;
+  /** v8 targeted RFQ: named counterparty signed into the mandate (zero = open). */
+  counterparty: `0x${string}`;
   inputProof: `0x${string}`;
   /** unix seconds as a decimal string (JSON-safe) */
   expiry: string;
@@ -460,8 +486,9 @@ export interface MandateBundle {
 /**
  * Maker path: encrypt the terms bound to the AGENT's address (the input
  * proof verifies against msg.sender, so only that agent can relay it),
- * then sign the EIP-712 QuoteMandate over the exact handles + expiry.
- * The agent can relay this quote byte-for-byte — and nothing else.
+ * then sign the EIP-712 QuoteMandate over the exact handles + expiry +
+ * named counterparty. The agent can relay this quote byte-for-byte — and
+ * nothing else.
  */
 export async function signMandate(
   session: Session,
@@ -470,6 +497,7 @@ export async function signMandate(
   rateScaled: bigint,
   sizeScaled: bigint,
   ttlSeconds: number,
+  counterparty: `0x${string}`,
 ): Promise<MandateBundle> {
   const { encryptedValues, inputProof } = await session.sdk.encrypt({
     values: [
@@ -492,6 +520,7 @@ export async function signMandate(
     types: {
       QuoteMandate: [
         { name: "maker", type: "address" },
+        { name: "counterparty", type: "address" },
         { name: "side", type: "bytes32" },
         { name: "price", type: "bytes32" },
         { name: "size", type: "bytes32" },
@@ -501,6 +530,7 @@ export async function signMandate(
     primaryType: "QuoteMandate",
     message: {
       maker: session.account,
+      counterparty,
       side: sideHandle,
       price: priceHandle,
       size: sizeHandle,
@@ -515,6 +545,7 @@ export async function signMandate(
     side: sideHandle,
     price: priceHandle,
     size: sizeHandle,
+    counterparty,
     inputProof: inputProof as `0x${string}`,
     expiry: expiry.toString(),
     mandate,
@@ -528,7 +559,16 @@ export async function relayMandate(session: Session, m: MandateBundle): Promise<
     address: ZAKU_ADDRESS,
     abi: ZAKU_ABI,
     functionName: "submitQuoteFor",
-    args: [m.maker, m.side, m.price, m.size, m.inputProof, BigInt(m.expiry), m.mandate],
+    args: [
+      m.maker,
+      m.side,
+      m.price,
+      m.size,
+      m.inputProof,
+      BigInt(m.expiry),
+      m.counterparty,
+      m.mandate,
+    ],
     account: session.account,
     chain: session.walletClient.chain,
   });
@@ -638,8 +678,23 @@ export async function readQuote(session: Session, id: number): Promise<QuoteRow>
     functionName: "getQuote",
     args: [BigInt(id)],
   })) as readonly [`0x${string}`, bigint, boolean, `0x${string}`, `0x${string}`, `0x${string}`];
+  const counterparty = (await session.publicClient.readContract({
+    address: ZAKU_ADDRESS,
+    abi: ZAKU_ABI,
+    functionName: "quoteCounterparty",
+    args: [BigInt(id)],
+  })) as `0x${string}`;
 
-  return { id, maker: r[0], expiry: r[1], active: r[2], side: r[3], price: r[4], remaining: r[5] };
+  return {
+    id,
+    maker: r[0],
+    expiry: r[1],
+    active: r[2],
+    counterparty,
+    side: r[3],
+    price: r[4],
+    remaining: r[5],
+  };
 }
 
 export async function readMatch(session: Session, id: number): Promise<MatchRow> {
