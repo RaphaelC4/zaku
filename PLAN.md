@@ -250,6 +250,56 @@ cite in "mainnet readiness", do not deploy to it.
 
 Done so far (all before the Dec 24 window):
 
+- **V8 DEPLOYED + LIVE TWO-WALLET E2E (2026-12-27) — second review (4 points):**
+  contract: `Quote.counterparty` (zero = open); `submitQuote(…, expiry,
+  counterparty)` 6-arg with the 5-arg overload kept open; `submitQuoteFor`
+  8-arg with `counterparty` bound into `QuoteMandate(address maker,address
+  counterparty,bytes32 side,bytes32 price,bytes32 size,uint64 expiry)`;
+  errors `InvalidCounterparty` (self-target) and `CounterpartyNotAllowed`
+  (match / batch); `matchQuotes` rejects a target mismatch; `batchCross`
+  skips blocked pairs and reverts `CounterpartyNotAllowed` when cross-maker
+  pairs existed but all were blocked (else `SelfMatch`); events carry the
+  counterparty; `quoteCounterparty(uint256)` getter. New suite
+  `test/ZakuTargeted.t.sol` (13 tests) + 3 new counterparty tests in
+  `test/ZakuMandate.t.sol` (now 11). Demo: optional named-counterparty
+  field (public, validated, blank = open), TARGET column, `pairEligible`
+  pre-check + batch bar eligible-pair count, mandate bundles carry the
+  counterparty (stale v7 bundles dropped), size hint + dynamic red warning
+  above 1,000 USDC, CONFIRM NGN PAID disabled + guarded until the wallet's
+  receipt check covers the fill, both-sides-public settlement wording
+  everywhere (story card, step hint, tape escrow row, observer), colophon
+  v8. Also fixed: `refresh()` captures its session so disconnecting during
+  an in-flight refresh no longer logs `refresh failed … null`, and
+  `.vercelignore` excludes the local harness (`/harness/*` 404 in prod).
+  Deployed chain 97 `ZakuPool` = `0xA12Ca010C0860Dc34d51903a472571399deBc46e`
+  (deploy tx `0x28eb9043860a05d098bb8491f068450eddd03d2fc6916e99835406b00257e8ea`,
+  block 150811407, gas 3,519,232 at 0.1 gwei; arbiter = deployer, token
+  `0xbD875FBC6048461f703691793049Da082CeF9e78`, window 60s, bond 0.0005
+  tBNB; supersedes v7 `0x7516…`). Vercel prod env updated and redeployed
+  (deployment `zaku-4vhu28a7r-raphael-c4.vercel.app`); live bundle
+  `index-C2qXRZIj.js` verified: v8 address present, old v7 address absent,
+  `quoteCounterparty` present, no "dark pool", no `/harness/*`. Suites
+  green: **85 local + 7 fork = 92 total** against v8 (fork re-run
+  2026-12-27: 7/7). **Live two-wallet v8 E2E through the UI passed**
+  (JUDGING "Full v8 E2E"): size warning 1500 on / 1000 & 6 off; A seals
+  Q#0 BUY 6 @ 1,610 → B and Q#1 BUY 5 @ 1,605 → dead; B's SELL hit a
+  public-RPC `txpool is full`, retry sealed Q#2 SELL 6 @ 1,590 open; batch
+  bar shows "no eligible pair" for Q#1+Q#2 and "1 eligible pair" with Q#0;
+  Q#1×Q#2 refused by the pre-check and by simulated `matchQuotes` on-chain
+  (`CounterpartyNotAllowed`); Q#0×Q#2 matched → both opened → both
+  revealed `FILLED @ 1,600.00 · 6.00 USDT` → B locked (tx `0xf8a93f…d85107`).
+  CONFIRM NGN PAID disabled with the CHECK RECEIPT hint; a synthetic click
+  on the disabled button refused with no tx; CHECK RECEIPT → "receipt says
+  6.00 USDT actually entered the pool — covers the 6.00 fill ✓" → B
+  confirmed (`0xb21f60…fe98f5`); A's CONFIRM likewise disabled until A's
+  CHECK RECEIPT → A confirmed (`0x0fb09a…0c5256`) → released
+  (`0xe3d823…fd6612`). Readback `escrows(0)` state 3 Released, locker B,
+  bond 0.0005 tBNB, receipt `0x2664a2d9…0500`, matchCount 1. Observer live:
+  "public at settlement: BOTH sides …", "still sealed at settlement: price ·
+  size · fill", escrow row `(seller; the other party is the buyer)`,
+  ATTEMPT PUBLIC DECRYPT → `✗ ACCESS DENIED`. Docs synced for v8 (README,
+  THREAT-MODEL §4.8/§4.9/§5.2f/§5.3/§6/§7, JUDGING incl. the v8 review
+  table, X-THREAD draft, this log).
 - **V7 DEPLOYED (2026-12-25) — second judge-style review fixes:** contract:
   `reveal()` reverts `Inactive` if either quote is cancelled and `Expired`
   after either quote's expiry (consent dies with the quote:
@@ -509,8 +559,9 @@ Done so far (all before the Dec 24 window):
 Remaining for this submission: post the X thread Jan 10–15 (≤280 chars
 per post, draft in `docs/X-THREAD.md`) and add its URL as the 4th HackQuest
 link; desk interviews were dropped for this submission (roadmap 3, script
-kept in `docs/DESK-INTERVIEW.md`). The live two-wallet v7 E2E through the
-demo UI ran 2026-12-25 and passed (JUDGING "Full v7 escrow E2E").
+kept in `docs/DESK-INTERVIEW.md`). The live two-wallet v8 E2E through the
+demo UI ran 2026-12-27 and passed (JUDGING "Full v8 E2E"; live pool
+`0xA12Ca010C0860Dc34d51903a472571399deBc46e`, bundle `index-C2qXRZIj.js`).
 Post-deadline roadmap lives in README.
 
 

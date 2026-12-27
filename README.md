@@ -25,23 +25,31 @@ a bank app and is attested on-chain, never verified by the contract.
 ## How it works
 
 ```
-maker A ── encrypt(side, price, size) ──▶ submitQuote ──┐
-                                                        ├─ matchQuotes (FHE on ciphertext)
-maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
-                                                        │
-                   both makers call reveal()            │
-                   (2nd consent opens the pair)         ▼
+maker A ── encrypt(side, price, size) ──▶ submitQuote(…, counterparty) ──┐
+                                                                          ├─ matchQuotes (FHE on ciphertext)
+maker B ── encrypt(side, price, size) ──▶ submitQuote(…, counterparty) ──┘
+                                                                          │
+                   both makers call reveal()                              │
+                   (2nd consent opens the pair)                           ▼
                    fill price / size / verdict ──▶ "FILLED @ 1,612.40"
                    granted to makers A+B only
 ```
 
 - **Quote**: `submitQuote` takes one Zama SDK input proof covering all three
   encrypted inputs. The proof binds the values to (pool, sender) — a
-  front-runner cannot swap in different terms.
+  front-runner cannot swap in different terms. Since v8 a quote may also
+  **name one counterparty** (`submitQuote(…, expiry, counterparty)`; zero
+  address = open to anyone). Only that wallet may pair with the quote —
+  matching any other maker reverts `CounterpartyNotAllowed`, in
+  `matchQuotes` and in `batchCross` (blocked pairs are skipped; a batch
+  with no eligible pair reverts). The name is public by design: it is the
+  RFQ recipient. The 5-argument v5 overload still works and stays open.
 - **Match**: `matchQuotes` is permissionless. Sides must differ (encrypted
   XOR), buyer price ≥ seller price (encrypted compare), fill = midpoint,
   size = min, zeroed when quotes don't cross. Nothing decrypts here,
-  nothing burns — matching never touches a quote's public state.
+  nothing burns — matching never touches a quote's public state. A match
+  never bypasses a named target: a targeted quote only ever pairs with the
+  wallet it names.
 - **Open + reveal**: each maker calls `reveal(matchId)` to consent. The
   first call only records intent; the second grants the pair the verdict
   and fill — `FHE.allow` in `reveal()` for exactly the two makers, never
@@ -63,8 +71,16 @@ maker B ── encrypt(side, price, size) ──▶ submitQuote ──┘
   match has its own escrow (v7: no global serial slot), so a lock,
   dispute or frozen timeout on one match cannot block another. The demo
   shield step wraps a fixed 1,000 USDC constant (never the fill size),
-  and the buyer's **CHECK RECEIPT** button decrypts the escrow receipt to
-  compare what actually moved against the fill before paying NGN.
+  and **both sides become public at settlement**: on lock the locker
+  address is public and in this demo only the seller locks, so the locker
+  is the seller and the other party is the buyer (addresses were already
+  public by nature of the chain; price, size and fill stay sealed). The
+  demo's **CHECK RECEIPT** button decrypts the escrow receipt to compare
+  what actually moved against the fill — and until that receipt covers
+  the fill, **CONFIRM NGN PAID stays disabled** (hard UI gate plus a
+  defensive guard in the confirm handler). The quote form shows the
+  1,000 USDC demo shield limit and warns in red above it, because a
+  larger fill can only pull a short receipt in the demo.
 - **Delegate**: an agent can relay a quote the maker signed — see
   [Agent delegation](#agent-delegation-signed-mandate) below.
 
@@ -77,11 +93,13 @@ wallets, relay.
 
 **How it works.** Before the agent acts, the maker's wallet encrypts the
 terms and signs an EIP-712 message over the *exact* values:
-`QuoteMandate(maker, side, price, size, expiry)` under domain
+`QuoteMandate(maker, counterparty, side, price, size, expiry)` under domain
 `(name "Zaku", version "1", chainId, this pool)`. `submitQuoteFor` only
 accepts a quote whose bytes recover to `maker` under that signature — flip
-one byte of any handle, one second of expiry, or the maker address, and it
-reverts `InvalidSignature`. No signature → no quote through this path.
+one byte of any handle, one second of expiry, the named counterparty, or
+the maker address, and it reverts `InvalidSignature`. The mandate also
+cannot name the maker as its own counterparty (`InvalidCounterparty`).
+No signature → no quote through this path.
 
 **Why the maker encrypts bound to the agent.** The Zama input proof
 verifies against `msg.sender`, so the maker's wallet encrypts with the
@@ -103,13 +121,15 @@ and only with the maker's signature over it.
   contract cannot read plaintexts. The maker must sign handles produced by
   their own wallet's encryption; signing handles someone else encrypted
   would authorize terms they never saw.
-- Delegation is public: `QuoteSubmittedFor(quoteId, maker, agent)` names
-  both parties — addresses, never terms.
+- Delegation is public: `QuoteSubmittedFor(quoteId, maker, agent, expiry, counterparty)`
+  names both parties — addresses, never terms.
 
-**Evidence.** `test/ZakuMandate.t.sol` — 8 tests: valid relay, normal
+**Evidence.** `test/ZakuMandate.t.sol` — 11 tests: valid relay, normal
 match with the fill staying with the pair, tampered expiry, tampered
-handle, wrong signer, garbage signature, replay, agent-cannot-cancel.
-Full analysis in [docs/THREAT-MODEL.md §7](docs/THREAT-MODEL.md).
+handle, wrong signer, garbage signature, replay, agent-cannot-cancel, and
+the v8 counterparty bindings (mandate cannot be redirected to another
+target, cannot name the maker, and a targeted relayed quote only matches
+the named maker). Full analysis in [docs/THREAT-MODEL.md §7](docs/THREAT-MODEL.md).
 
 **Demo status:** shipped — step 5 (AGENT RELAY) in the web demo: the
 maker signs the mandate in-wallet, the agent wallet relays it via
@@ -121,7 +141,10 @@ maker signs the mandate in-wallet, the agent wallet relays it via
 |---|---|
 | `src/ZakuPool.sol` | the pool: sealed quotes, ciphertext matching, selective fill reveal, settlement escrow |
 | `test/ZakuPool.t.sol` | 28 local tests (zero network) |
+| `test/ZakuBatch.t.sol` | 15 local tests over `batchCross` (pair loop, remaining tracking, `MAX_BATCH`, validation, consent per match) |
 | `test/ZakuEscrow.t.sol` | 13 local tests over the escrow state machine (release / refund / dispute / arbiter / void / parallel escrows) |
+| `test/ZakuTargeted.t.sol` | 13 local tests over v8 targeted RFQ (named counterparty allowed / blocked on both match paths, batch skip rules) |
+| `test/ZakuMandate.t.sol` | 11 local tests over the signed mandate path (incl. the counterparty binding) |
 | `test/ZakuAuditExploits.t.sol` | 5 regression tests — every 2026-12-22 audit finding reproduced against the old code, now asserting the v6 fix |
 | `test/mocks/ConfidentialTokenMock.sol` | ERC-7984 mirror for the local escrow tests (saturating `_update`, operator model; balances stay ciphertext) |
 | `test/ZakuPoolFork.t.sol` | full-flow E2E against the **live BSC testnet FHEVM stack** (fork) |
@@ -145,10 +168,17 @@ maker signs the mandate in-wallet, the agent wallet relays it via
 forge test
 ```
 
-- Local suites run with **zero network** (69 tests across 5 suites).
+- Local suites run with **zero network** (85 tests across 6 suites).
 - `ZakuBatch` covers `batchCross` (15 tests): pair loop, running
   remaining (no over-fill), `MAX_BATCH` cap sized against the local HCU
   cap, all-or-nothing validation, consent-gating per resulting match.
+- `ZakuTargeted` covers v8 targeted RFQ (13 tests): open quotes still
+  match anyone; the 5-arg overload stays open; a named quote matches only
+  its named maker and reverts `CounterpartyNotAllowed` for a stranger in
+  either argument order; one-sided and mutual targets; open × targeted;
+  naming yourself reverts `InvalidCounterparty`; `batchCross` skips
+  blocked pairs, reverts `CounterpartyNotAllowed` when every cross-maker
+  pair was blocked, and still reverts `SelfMatch` for one maker.
 - `ZakuEscrow` covers the v6 settlement escrow end to end (13 tests):
   the atomic pull and its readable receipt, both-attestation release,
   the refund window and its two claim guards, dispute freezing the
@@ -156,6 +186,8 @@ forge test
   dispute on one match leaves other matches able to lock and settle).
 - `ZakuPool` covers consent-gated reveal including v7 quote cancellation
   and expiry (`reveal` reverts `Inactive` / `Expired`).
+- `ZakuMandate` covers the signed-mandate agent path (11 tests),
+  including the v8 counterparty binding.
 - `ZakuAuditExploits` (5 tests) replays every finding of the
   2026-12-22 external audit as a regression: fake-lock theft, tokenless
   lock freeze/mint, midpoint overflow, and the cross-match over-fill —
@@ -189,19 +221,29 @@ The **60s window is a demo value** so the refund path is watchable live;
 a production deployment would use 48–72h. `ZamaBscConfig` still resolves
 the FHEVM stack from `block.chainid` in the base constructor.
 
-**Deployed 2026-12-25 (v7, review fixes — parallel escrows + consent
-expiry/cancel guard):**
-`ZakuPool` = `0x7516323744e2E542603b1d616750E1c9709deF33` (BSC testnet,
-chain 97) — everything from v6 plus: `reveal()` now reverts `Inactive`
-when either quote was cancelled or `Expired` after either quote's expiry
-(first-opener consent cannot be held open); the global `activeEscrow`
-serial slot and `EscrowBusy` guard are removed, so every match holds its
-own independent escrow; the deploy log label is v7. Deploy gas
-**3,295,980** at **0.1 gwei** effective (`--legacy --gas-price 3000000000`).
-Demo-side fixes shipped with it: the shield wraps a fixed 1,000 USDC
-constant (never the fill size), the buyer can `CHECK RECEIPT` before
-paying NGN (short receipt → do not pay, dispute), and expired/cancelled
-matches show a closed state instead of an OPEN button.
+**Deployed 2026-12-27 (v8, second review fixes — targeted RFQ, receipt-gated
+confirm, 1,000 USDC limit on the form):**
+`ZakuPool` = `0xA12Ca010C0860Dc34d51903a472571399deBc46e` (BSC testnet,
+chain 97; deploy tx `0x28eb9043860a05d098bb8491f068450eddd03d2fc6916e99835406b00257e8ea`,
+block 150811407, gas 3,519,232 at 0.1 gwei). What v8 adds: a quote may name
+**one counterparty** (`counterparty` on the quote, public by design;
+`quoteCounterparty(quoteId)` getter; `submitQuote` 6-arg with the 5-arg
+overload kept open; `submitQuoteFor` 8-arg with `counterparty` bound into
+`QuoteMandate`); `matchQuotes` rejects a target mismatch with
+`CounterpartyNotAllowed`; `batchCross` skips blocked pairs (reverts
+`CounterpartyNotAllowed` when cross-maker pairs existed but all were
+blocked); naming yourself reverts `InvalidCounterparty`. Demo-side fixes
+shipped with it: the quote form shows the 1,000 USDC demo shield limit and
+warns in red above it; **CONFIRM NGN PAID is disabled until CHECK RECEIPT
+shows the receipt covers the fill** (plus a defensive handler guard); the
+wording states plainly that both sides become public at settlement; the
+table gains a TARGET column; the observer shows each quote's target. The
+deploy log label is v8.
+
+**v7 (superseded, 2026-12-25 — parallel escrows + consent expiry/cancel
+guard):** `ZakuPool` = `0x7516323744e2E542603b1d616750E1c9709deF33` — each
+match held its own escrow and `reveal()` refused cancelled/expired quotes.
+Deploy gas 3,295,980 at 0.1 gwei.
 
 **v6 (superseded, 2026-12-22 — atomic pull-lock):**
 `ZakuPool` = `0x1a2810ee64ae4d07399dF53F5692E5124eDaFD04` — `lockSettlement`
@@ -217,7 +259,8 @@ arbiter), v4 `0xf8195d93567718F182A46BB207ae045Bc4c93B1d` (settlement attestatio
 `0xd8C66bb145E86CdEa9bEEeC228740f229396e97e` remain on-chain,
 superseded. Broadcast note: EIP-1559 txs sat unmined in the
 public mempool; `--legacy --gas-price 3000000000` includes immediately
-(v7: 3,295,980 gas at 0.1 gwei effective; v6: 3,284,717 gas at 0.1 gwei;
+(v8: 3,519,232 gas at 0.1 gwei effective; v7: 3,295,980 gas at 0.1 gwei;
+v6: 3,284,717 gas at 0.1 gwei;
 v5: 3,186,176 gas at 0.05 gwei effective; v4: 2,370,274 gas at 0.1 gwei;
 v3: 2,135,181 gas).
 
@@ -237,23 +280,28 @@ npm run dev             # http://localhost:5173
 ```
 
 Flow: connect wallet (chain 97 auto-switch) → **seal a quote** (FHE WASM
-encryption happens in your browser) → **match on ciphertext** → **open the
+encryption happens in your browser; optionally **name one counterparty** —
+public by design, blank keeps it open — and the form shows the 1,000 USDC
+demo shield limit, warning in red above it) → **match on ciphertext** → **open the
 match** (both makers consent; nothing decrypts until the second one) →
 **reveal** your fill (wallet signs an EIP-712 decryption permit on first use) →
 **settle** (seller: shield a fixed 1,000 USDC constant into an encrypted
 balance, approve the pool once as operator, `lockSettlement` pulls the
 encrypted fill — the fill amount never appears in calldata; both makers can
-**CHECK RECEIPT** to see what actually moved and compare it with the fill
-before paying NGN; then release on mutual attestation, timeout refund, or
-dispute → arbiter ruling) → **observer view** shows exactly what
-everyone else sees: addresses, timing, handles, and on lock the escrow row
-(locker address, state, receipt handle). In this demo only the seller
-locks, so the seller role becomes public at lock — addresses were already
-public; no encrypted term is revealed. The observer `ATTEMPT PUBLIC
-DECRYPT` button is *supposed* to fail.
+**CHECK RECEIPT** to see what actually moved and compare it with the fill;
+**CONFIRM NGN PAID stays disabled until that receipt covers the fill**;
+then release on mutual attestation, timeout refund, or dispute → arbiter
+ruling) → **observer view** shows exactly what everyone else sees:
+addresses, timing, handles, each quote's named target, and on lock the escrow
+row (locker address, state, receipt handle). **Both sides become public at
+settlement**: in this demo only the seller locks, so the locker is the
+seller and the other party is the buyer — addresses were already public;
+price, size and fill stay sealed. The observer `ATTEMPT PUBLIC DECRYPT`
+button is *supposed* to fail.
 Optional **step 5 — agent relay**: the maker signs an EIP-712 mandate over
-the sealed handles, then a second wallet relays it on-chain as
-`submitQuoteFor` (the demo's "USE MY ADDRESS" lets one wallet do both).
+the sealed handles + named counterparty, then a second wallet relays it
+on-chain as `submitQuoteFor` (the demo's "USE MY ADDRESS" lets one wallet do
+both).
 
 ## Market & validation
 
@@ -275,7 +323,7 @@ the sealed handles, then a second wallet relays it on-chain as
   the other side of the book, not read in a report.
 
 **Validation status (honest):** problem ✅ (citations + first-hand
-experience) · solution ✅ (76 tests: 69 local + 7 fork, two-wallet E2E,
+experience) · solution ✅ (92 tests: 85 local + 7 fork, two-wallet E2E,
 live testnet demo) · desk demand ⏳ **not yet measured** — we claim no
 interviews we didn't do; the post-hackathon step is running the live demo
 with real desks and recording what they actually say. The fraud figures
@@ -300,9 +348,11 @@ design rationale, not a measured causal result.
   the naira/USDT rate is the quoted term; the stablecoin leg uses the
   confidential token that actually exists on testnet.
 - Public by design: participant addresses, quote/match existence and timing,
-  cancellation, gas. On lock the locker address is public; in the demo only
-  the seller locks, so the seller role is public too (addresses were never
-  encrypted). See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for the full
+  cancellation, gas, the **named counterparty** on a targeted quote (the RFQ
+  recipient), and **both sides at settlement** — on lock the locker address
+  is public and in the demo only the seller locks, so the locker is the
+  seller and the other party is the buyer (price, size and fill stay sealed
+  throughout). See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for the full
   leak inventory including MEV limits.
 - The arbiter is a **single known operator** (the deployer) — fine for
   testnet, not for mainnet: the post-hackathon step is a multi-sig or
@@ -314,7 +364,7 @@ Honest order of what comes next — items 1–2 shipped (what shipped is
 marked; what remains is stated):
 
 1. **Gate token release on the settlement attestation** — SHIPPED in v5,
-   hardened to **v6/v7**: the confidential fill is held by the pool
+   hardened to **v6/v7/v8**: the confidential fill is held by the pool
    (`lockSettlement` **pulls** it in the same transaction as the
    `0.0005 tBNB` bond, storing the pull's returned handle as the
    per-match receipt) and moves again only on `releaseSettlement` (both
@@ -322,9 +372,12 @@ marked; what remains is stated):
    `refundSettlement`, or a binary arbiter ruling (`arbitrate`);
    `disputeSettlement` freezes the timeout for that match only. Since v7
    each match has its own escrow (a dispute on one cannot freeze another),
-   and `reveal()` refuses cancelled/expired quotes. The demo shield is a
-   fixed 1,000 USDC constant, and the buyer checks the receipt against the
-   fill before paying. What is honestly NOT solved: the wrapper saturates
+   and `reveal()` refuses cancelled/expired quotes. Since v8 a quote can
+   name its one allowed counterparty (closing blind-probe consent for named
+   quotes) and the demo's CONFIRM NGN PAID stays disabled until the receipt
+   covers the fill. The demo shield is a fixed 1,000 USDC constant shown on
+   the quote form (with a red warning above it), and the buyer checks the
+   receipt against the fill before paying. What is honestly NOT solved: the wrapper saturates
    instead of reverting on a short balance (observed live — a zero-receipt
    lock resolves through the normal window without the arbiter), a demo
    fill above the 1,000 USDC shield comes up short (the receipt check

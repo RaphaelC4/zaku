@@ -57,8 +57,9 @@ never to the app operator. **[DONE]**
 
 Honesty beat — judges should know we counted:
 
-1. **Participant addresses** — `QuoteSubmitted(quoteId, maker, expiry)` and
-   who signed each tx. EVM public by default; not hidden.
+1. **Participant addresses** — `QuoteSubmitted(quoteId, maker, expiry, counterparty)` and
+   who signed each tx. EVM public by default; not hidden. (Since v8 the
+   event also carries the counterparty; see §4.9.)
 2. **Quote existence and timing** — event + timestamp.
 3. **"A match was attempted"** — `MatchCreated` event names the pair, and
    the public `revealed(matchId, maker)` flags plus `RevealRequested` /
@@ -75,15 +76,24 @@ Honesty beat — judges should know we counted:
    operands (ciphertext carries no structure).
 7. **Correlation** — an observer who sees two addresses interact twice may
    infer a relationship. Cover traffic is out of scope for this hackathon.
-8. **Locker address at settlement (v7, demo-specific role leak)** —
+8. **Both sides public at settlement (v8 wording)** —
    `SettlementLocked(matchId, locker)` names the address that posted the
    lock (and the bond). Addresses are already public (§4.1), and the
    contract cannot tell which maker is the seller (sides are encrypted);
-   in this demo only the seller locks, so an observer learns that the
-   locker is the seller of that match. No encrypted term — side of the
-   other party, price, size, verdict, fill — is revealed by the lock.
-   The demo's observer view shows the same escrow row (locker, state,
-   receipt handle) and states this role exposure in plain words.
+   but in this demo only the seller locks, so **both sides become public
+   at settlement**: the locker is the seller and the other party is the
+   buyer. Stated plainly in the README, the demo story card, the step hint
+   and the observer view (which shows the escrow row — locker, state,
+   receipt handle — with "(seller; the other party is the buyer)"). No
+   encrypted term — side, price, size, verdict, fill — is revealed by the
+   lock; price, size and fill stay sealed at settlement.
+9. **Named counterparty (v8, targeted RFQ — public by design)** — a quote
+   may name the one wallet allowed to match it (`counterparty` on the
+   quote, emitted in `QuoteSubmitted` / `QuoteSubmittedFor`, readable via
+   `quoteCounterparty(quoteId)`). That name is the RFQ recipient and is
+   public by design; an observer sees who a quote is addressed to (or
+   `0x0`, open to anyone). It is what makes consent informed for a named
+   quote (§5.3); it says nothing about the terms.
 
 ## 5. MEV & front-running
 
@@ -157,9 +167,12 @@ stays private from *everyone else* (granted to the pair only, §5.3);
 it is the cost of the pair both seeing one clearing price. Documented
 here because the 2026-12-22 external audit raised it (finding 4): it
 cannot be "tested" on-chain because it is arithmetic on two values the
-pair legitimately holds. Mitigations on the roadmap, not this build:
-a batch uniform-clearing price, or RFQ where the taker names the price
-(README roadmap item 5).
+pair legitimately holds. Mitigations: **v8 targeted RFQ** (name the one
+counterparty you are willing to trade with — only that wallet can match
+you, so no stranger can even create the pair; see §5.3), with the
+remaining roadmap items a batch uniform-clearing price and a full RFQ
+desk with the taker naming the price (README roadmap item 5). Open quotes
+(zero counterparty) keep the residual below.
 
 ### 5.3 Probing & pinging — the forced-counterparty attack
 
@@ -203,6 +216,27 @@ pair **only when both makers call `reveal(matchId)`**:
   first opener. Tested: `test_revealRevertsAfterQuoteCancelled`,
   `test_revealRevertsAfterQuoteExpiry`. The demo tape renders a
   cancelled/expired match as closed with no OPEN button.
+- **v8 — name who may match you (targeted RFQ).** A quote may name ONE
+  counterparty (`submitQuote(…, expiry, counterparty)`; zero = open). A
+  named quote can only be paired with that wallet: `matchQuotes` reverts
+  `CounterpartyNotAllowed` for any other maker (either argument order),
+  and `batchCross` skips pairs blocked by a name — reverting
+  `CounterpartyNotAllowed` when cross-maker pairs existed but every one
+  was blocked (it still reverts `SelfMatch` when every pair was one
+  maker). Naming yourself reverts `InvalidCounterparty`. This closes
+  blind consent for named quotes: a probe from an address you did not
+  choose cannot even create a match, so the victim never has to see a
+  stranger's `MatchCreated` before deciding. Open quotes keep consent-to-open
+  exactly as in v2. Tested: `test/ZakuTargeted.t.sol` (13 tests —
+  open matches anyone, 5-arg overload stays open, targeted only named
+  maker, stranger blocked both orders with a blocked probe burning
+  nothing, one-sided and mutual targets, open × targeted, self-counterparty
+  reverts, batch skip / all-blocked / mutual-mismatch / SelfMatch), plus
+  `test_mandateBindsCounterparty`, `test_mandateCannotNameMaker`,
+  `test_mandateTargetedQuoteOnlyMatchesNamedMaker` in `ZakuMandate.t.sol`.
+  Demo: TARGET column in the quote table, optional named-counterparty field
+  on the quote form (validated: blank = open, not yourself), pre-match
+  eligibility check, batch bar counts eligible pairs.
 
 An attacker can still force-match anything — but learns **nothing**, not
 even the side, and the victim's quote survives untouched. The victim sees
@@ -221,6 +255,11 @@ versions in `ZakuPoolForkTest`.
 
 - Your **agreed** counterparty learns the trade terms after both open —
   inherent to bilateral trading, not a leak.
+- **Open quotes can still be probed.** Targeting closes blind consent for
+  named quotes; a quote left open (zero counterparty) can still be paired
+  by any address — both makers still consent before anything decrypts, so
+  the probe learns nothing, but the victim still sees the stranger's match
+  before declining. Name a counterparty when that matters.
 - Fill size = `min(remaining)` bounds what one open reveals about the
   larger side (they reveal only the smaller number).
 - `MatchCreated` spam remains possible (gas-funded tape pollution, §5.2e);
@@ -281,7 +320,7 @@ pollution already noted in §5.2e. Tested by `test/ZakuBatch.t.sol`
 | "No MEV exists" | ❌ **not claimed** — ordering griefing and post-fill reaction documented above |
 | "Private mempool / no tx observation" | ❌ **not claimed** — out of scope on BSC testnet |
 
-## 6. Settlement (must not re-leak, must not be grabbable) — [DONE v7]
+## 6. Settlement (must not re-leak, must not be grabbable) — [DONE v8]
 
 Hiding the quote but settling on a plain ERC-20 transfers a public amount —
 the trade re-leaks on the fill block. And letting the seller move the fill
@@ -290,8 +329,11 @@ v5 fixed both by holding the crypto side in the pool; v6 makes that hold
 **atomic and receipt-attributed** — the pool pulls the fill inside the lock
 transaction itself, and everything downstream spends what actually arrived.
 v7 makes every match's escrow independent (no global serial slot) and
-stops a cancelled or expired quote from holding reveal consent open. The
-settlement path still never becomes a plaintext.
+stops a cancelled or expired quote from holding reveal consent open. v8
+makes the demo's payoff gate real: CONFIRM NGN PAID stays disabled until
+CHECK RECEIPT shows the receipt covers the fill, and the quote form states
+the 1,000 USDC demo shield limit up front. The settlement path still never
+becomes a plaintext.
 
 ### 6.1 The confidential path (proven on the live stack)
 
@@ -315,7 +357,15 @@ settlement path still never becomes a plaintext.
   `FHE.allow`ed on the receipt at lock. In the demo the buyer's **CHECK
   RECEIPT** button decrypts it (`revealReceipt`) and compares the amount
   with the revealed fill before paying naira: a receipt below the fill
-  shows `RECEIPT X < FILL — do not pay naira, dispute`.
+  shows `RECEIPT X < FILL — do not pay naira, dispute`. **v8 hard gate:**
+  CONFIRM NGN PAID is rendered disabled (with the hint "CHECK RECEIPT
+  first — CONFIRM NGN PAID unlocks only when the receipt covers the fill")
+  until this wallet's receipt check shows `receipt >= fill`; the confirm
+  handler repeats the check defensively, so no code path attests before
+  the receipt is verified. Tested live on v8: a synthetic click on the
+  disabled button logs the refusal and sends no tx; after CHECK RECEIPT
+  reads 6.00 USDT the button enables and both wallets confirm (txs
+  `0xb21f60…fe98f5` seller, `0x0fb09a…0c5256` buyer), then release.
 - **Fixed-denomination demo shield (v7).** The demo's shield step
   mints/approves/wraps a fixed **1,000 USDC** constant (`SETTLE_SHIELD`
   in `demo/src/zaku.ts`) — the same plaintext amount for every trade, never
@@ -323,7 +373,11 @@ settlement path still never becomes a plaintext.
   The pool still pulls only the encrypted fill from that balance inside
   `lockSettlement`. Honest limit of the demo: a fill above 1,000 USDC (or
   any shortfall) pulls a zero receipt, and CHECK RECEIPT surfaces the
-  shortfall so the buyer disputes instead of paying.
+  shortfall so the buyer disputes instead of paying. **v8:** the quote
+  form shows the 1,000 USDC demo shield limit as static hint text and
+  turns a red warning on the moment the typed size exceeds 1,000 (the
+  tape and lock handler also warn if a fill is above the shield), so the
+  limit is visible before a quote is sealed instead of only after lock.
 - Gotcha recorded for implementers: `confidentialTransfer` /
   `confidentialTransferFrom` return a **handle** (the transferred amount
   ciphertext), not a `bool`. An interface declaring `returns (bool)` passes
@@ -456,20 +510,23 @@ Why that is still safe, precisely:
   record (`Released` / `Refunded` / `Voided` included) never reopens.
 - **Demo fixed shield limit** — the demo shields 1,000 USDC regardless of
   trade size (so the shield cannot leak size), so a fill above 1,000 USDC
-  pulls a zero receipt; the buyer's CHECK RECEIPT surfaces the shortfall
-  before naira changes hands. A production deployment picks a shield
+  pulls a zero receipt; since v8 the quote form states this limit and warns
+  above it, and the buyer's CHECK RECEIPT (required before CONFIRM NGN
+  PAID unlocks) surfaces the shortfall before naira changes hands. A
+  production deployment picks a shield
   denomination/range that covers its expected tickets — a demo parameter,
   not a protocol limit. The NGN leg still has no on-chain verification.
 
 ## 7. Agent path (prompt-injection defense) — [DONE]
 
 Implemented: **signed exact terms**. A trader signs an EIP-712 message —
-`QuoteMandate(maker, side, price, size, expiry)` under domain
+`QuoteMandate(maker, counterparty, side, price, size, expiry)` under domain
 `(name "Zaku", version "1", chainId, pool)` — and an agent may only relay a
 quote whose bytes match that signature exactly. Any alteration (one handle
-byte, one second of expiry, a different maker) recovers to a different
-signer → `InvalidSignature`; no signature → no quote through
-`submitQuoteFor`.
+byte, one second of expiry, the named counterparty, a different maker)
+recovers to a different signer → `InvalidSignature`; a mandate naming the
+maker as its own counterparty reverts `InvalidCounterparty`; no signature →
+no quote through `submitQuoteFor`.
 
 - Property: *FHE hides the terms, the signature binds them* — **encrypted
   but committed.**
@@ -490,11 +547,17 @@ signer → `InvalidSignature`; no signature → no quote through
     by their own wallet's encryption (a UI should display the plaintext
     terms next to the handles at signing time). Signing handles someone
     else encrypted would authorize plaintexts the maker never saw.
-  - Delegation is public: `QuoteSubmittedFor(quoteId, maker, agent)` names
-    both parties (same leak class as §4 — addresses, not terms).
-- Evidence: `test/ZakuMandate.t.sol` — 8 tests: valid relay (quote belongs
+  - Delegation is public: `QuoteSubmittedFor(quoteId, maker, agent, expiry, counterparty)`
+    names both parties and the target (same leak class as §4 — addresses,
+    not terms).
+  - The counterparty is bound into the mandate (v8): the agent cannot
+    redirect a named quote to another wallet, and a targeted relayed quote
+    only matches the maker it names.
+- Evidence: `test/ZakuMandate.t.sol` — 11 tests: valid relay (quote belongs
   to maker, fill decrypts to maker, agent denied), tampered expiry, tampered
-  handle, wrong signer, garbage signature, replay, agent-cannot-cancel.
+  handle, wrong signer, garbage signature, replay, agent-cannot-cancel, plus
+  the three v8 counterparty tests (`test_mandateBindsCounterparty`,
+  `test_mandateCannotNameMaker`, `test_mandateTargetedQuoteOnlyMatchesNamedMaker`).
 
 ## 8. Trusted / untrusted components
 

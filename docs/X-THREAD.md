@@ -7,6 +7,11 @@ observer fails to decrypt (2), settlement with/without escrow (3),
 remaining leakage named (4), "private RFQ" lead (5).
 2026-12-25: post 8 names the locker-role leak; post 10 counts → 76/76
 (69 local + 7 fork); v7 (reveal expiry/cancel guard, parallel escrows).
+2026-12-27: post 1 says "the counterparty you name"; post 8 says plainly
+that BOTH sides become public at settlement (locker = seller, the other
+party = buyer in the demo; price/size/fill stay sealed); post 10 counts
+→ 92/92 (85 local + 7 fork) and adds v8 (named-counterparty quotes,
+receipt-gated confirm; 1,000 USDC demo shield limit shown on the form).
 Every number below is already public in `README.md` §Market &
 validation — nothing is asserted here that the repo doesn't cite.
 
@@ -27,7 +32,7 @@ Nigerian P2P desks quote in public.
 
 Your price and size sit in the open — competitors undercut you, scammers target the visible size.
 
-Private RFQ for P2P desks: quotes go sealed to the counterparty you match, not to a bulletin board.
+Private RFQ for P2P desks: quotes go sealed to the counterparty you name, not to a bulletin board.
 
 Zaku — built on Zama Protocol.
 
@@ -83,13 +88,13 @@ Same naira transfer. Only one rail holds anything back.
 
 ### 8/11
 
-What still leaks — stated in our threat model:
+What still leaks:
 
-• participant addresses (and who locked — the seller, in our demo)
-• that a quote or match exists, and when
-• cancellation and gas
+• settlement reveals both sides: in our demo only the seller locks, so locker = seller, other party = buyer. Price, size, fill stay sealed
+• who a quote names; that a quote or match exists, and when
+• cancellation, gas
 
-Price, size and fill stay sealed. Full metadata privacy needs private ordering — out of scope here.
+Metadata privacy is out of scope.
 
 ### 9/11
 
@@ -104,11 +109,11 @@ It does NOT eliminate payment fraud — no contract can see a bank transfer. The
 
 Proof, not slides:
 
-• 76/76 tests — 69 local + 7 fork on the live testnet
-• two-wallet E2E, chain 97: seal → match → reveal → lock → release
-• 5 audit exploits fixed in v6; v7 adds reveal expiry + parallel escrows
+• 92/92 tests: 85 local, 7 fork
+• 2-wallet E2E, chain 97: seal → match → reveal → lock → release
+• v6 fixed 5 audit exploits; v7: parallel escrows; v8: named-counterparty quotes + receipt-gated confirm
 
-Live: sealed quotes, matching, escrow. RFQ desk UX: roadmap.
+Live: sealed quotes, matching, escrow. RFQ desk: roadmap.
 
 ### 11/11
 
@@ -139,8 +144,10 @@ Testnet only — no real funds.
 - Claim boundary from review finding: **reduces quote leakage + adds
   enforceable settlement mechanics** — never "eliminates fraud".
 - Remaining leakage is named, not hidden (post 8) — matches JUDGING
-  gap row "Metadata public" and THREAT-MODEL §4 (incl. §4.8: in the demo
-  only the seller locks, so the locker's seller role is public at lock).
+  gap row "Metadata public" and THREAT-MODEL §4 (incl. §4.8: both sides
+  become public at settlement — in the demo only the seller locks, so the
+  locker is the seller and the other party is the buyer; price, size and
+  fill stay sealed; §4.9: a named counterparty target is public by design).
 - Testnet only, stated in post 11.
 
 ## Posting checklist
@@ -150,6 +157,6 @@ Testnet only — no real funds.
 - [ ] Pin post 1 to profile
 - [ ] Add the thread URL to the submission form (4th link)
 - [ ] Optional: pinned comment under the video → thread (the demo
-      banner already carries the v4↔v7 note)
+      banner already carries the v4↔v8 note)
 - [ ] Optional: adapt the same spine into an article (same three
       sections: failure → comparison → claim)
