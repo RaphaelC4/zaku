@@ -26,6 +26,31 @@ only values ever decrypted are the match verdict, fill price and fill size
 settlement mechanics — it does not eliminate fraud. The NGN leg happens in
 a bank app and is attested on-chain, never verified by the contract.
 
+## Judge path (5 minutes)
+
+**One line:** trade USDT without showing your price or amount — sealed
+offers, private matching, escrow settlement. Built for Nigerian P2P,
+ready to travel. Testnet only, no real funds.
+
+1. **Home** — watch Amina/Bola seal → match → escrow → release.
+2. **Privacy** — public P2P undercutting story, then try to open a
+   sealed trade like a stranger. The contract refuses.
+3. **Trade room** (two wallets) — A seals BUY 6 @1610 naming B, B seals
+   SELL 6 @1590, match, both open (fill 6 @ ₦1,600), B locks escrow,
+   both check the receipt, both confirm, release.
+4. **Proof** — plain-language claims beside the tech terms, honest limits.
+
+Live proof (BSC testnet, 29 Dec 2026): match
+[0x4f93…78a](https://testnet.bscscan.com/tx/0x4f93be30e9bd182bbd95dfe3c6930c014c3c0b1d158c4304cead92081e87778a),
+lock [0x32da…42](https://testnet.bscscan.com/tx/0x32daee91bbc247a27ba268c3cc70650e95ecbd27ec18e52081977ac8f03dfb42),
+release [0xe8c0…47c](https://testnet.bscscan.com/tx/0xe8c0302d6f356094b683a8bad4818232341ab340184f014d1d46dc2ea428947c),
+batch [0x455f…d93](https://testnet.bscscan.com/tx/0x455fe25151f10517823c5c3a74f4ae117c7dba7448e9c0c4ecf5dd1f9b7fed93),
+agent relay [0x078d…944](https://testnet.bscscan.com/tx/0x078de12b1e921358e81b8ca960dac7d60055ef63aa20606237747065678ea944),
+refund [0xa3c2…0a7](https://testnet.bscscan.com/tx/0xa3c2a55eb98855296d6a9da0f0b8dcb27070d37821294dd330137d0d420730a7).
+Observer public decrypt refused; wrong-counterparty match reverted.
+Dispute/arbiter not run live. Mainnet-ready in design, waiting on Zama
+BSC mainnet (planned Q1 2027); no off-ramp partner signed yet.
+
 ## How it works
 
 ```
