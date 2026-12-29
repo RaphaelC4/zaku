@@ -82,3 +82,159 @@ a{color:inherit} button,input,select{font:inherit} .skip-link{position:fixed;lef
   .char-sway,.character-art .eyes,.sim-shell[data-step] .offer-envelope,.sim-shell[data-step] .state-lock,.sim-shell[data-step] .state-token,.sim-shell[data-step="1"] .sim-core .core-diamond{animation:none!important}
   .state-sparkles,.state-lock,.state-token{transition:none}
 }
+
+/* ===== Extensive polish: purpose tabs + prototype-feel animation ===== */
+/* One purpose per screen. Inactive tab panels leave layout entirely. */
+.tab-panel[hidden]{display:none!important}
+.tab-panel.tab-active{animation:tab-in .45s ease both}
+@keyframes tab-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.section-sub{color:var(--muted);margin:12px 0 0;max-width:52ch}
+.purpose-tabs{position:sticky;top:76px;z-index:49;display:flex;gap:6px;justify-content:center;width:fit-content;max-width:100%;margin:14px auto 0;padding:6px;background:rgba(11,14,17,.86);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:999px;box-shadow:0 16px 44px rgba(0,0,0,.3)}
+.purpose-tabs button{border:0;background:transparent;color:var(--muted);border-radius:999px;padding:10px 18px;font-weight:850;cursor:pointer;display:inline-flex;gap:8px;align-items:center;transition:background .18s ease,color .18s ease,transform .18s ease}
+.purpose-tabs button span{color:var(--gold);font-size:13px}
+.purpose-tabs button:hover{color:var(--text);transform:translateY(-1px)}
+.purpose-tabs button.active{background:var(--gold);color:#171106}
+.purpose-tabs button.active span{color:#171106}
+.purpose-tabs button:focus-visible,.bottom-nav button:focus-visible,.trade-subnav button:focus-visible{outline:3px solid rgba(240,185,11,.75);outline-offset:2px}
+
+/* Hero: living sealed market — particles, beams, orbits, floating cards. */
+.hero{padding-top:44px}
+.hero-stage{isolation:isolate}
+.particle-field{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.particle-field i{position:absolute;width:5px;height:5px;border-radius:50%;background:var(--gold2);opacity:.55;box-shadow:0 0 12px rgba(255,216,77,.8);animation:particle-drift 7s ease-in-out infinite}
+.particle-field i:nth-child(1){left:12%;top:18%}.particle-field i:nth-child(2){left:24%;top:72%;animation-delay:-1s;background:var(--mint)}
+.particle-field i:nth-child(3){left:38%;top:12%;animation-delay:-2s}.particle-field i:nth-child(4){left:52%;top:84%;animation-delay:-3s;background:var(--mint)}
+.particle-field i:nth-child(5){left:63%;top:16%;animation-delay:-1.6s}.particle-field i:nth-child(6){left:76%;top:68%;animation-delay:-2.6s}
+.particle-field i:nth-child(7){left:88%;top:24%;animation-delay:-.6s;background:var(--mint)}.particle-field i:nth-child(8){left:8%;top:52%;animation-delay:-3.4s}
+.particle-field i:nth-child(9){left:45%;top:42%;animation-delay:-4s}.particle-field i:nth-child(10){left:69%;top:44%;animation-delay:-4.6s;background:var(--mint)}
+.particle-field i:nth-child(11){left:31%;top:34%;animation-delay:-5s}.particle-field i:nth-child(12){left:92%;top:58%;animation-delay:-5.5s}
+@keyframes particle-drift{0%,100%{transform:translate3d(0,0,0) scale(1);opacity:.35}50%{transform:translate3d(10px,-18px,0) scale(1.45);opacity:.9}}
+.stage-beam,.sim-beam{position:absolute;height:2px;width:34%;top:50%;background:linear-gradient(90deg,transparent,var(--gold2),transparent);opacity:.65;pointer-events:none}
+.stage-beam.beam-left{left:8%;transform:rotate(14deg);animation:beam-pulse 2.4s ease-in-out infinite}
+.stage-beam.beam-right{right:8%;transform:rotate(-14deg);animation:beam-pulse 2.4s ease-in-out -1.2s infinite}
+@keyframes beam-pulse{0%,100%{opacity:.18;filter:blur(0)}50%{opacity:.9;filter:blur(.4px)}}
+.hero-status{position:absolute;left:50%;top:18px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:8px;white-space:nowrap;background:rgba(7,9,8,.78);border:1px solid rgba(240,185,11,.35);border-radius:999px;padding:8px 13px;backdrop-filter:blur(10px)}
+.hero-status b{font-family:var(--display);font-size:13px}.hero-status small{color:var(--muted);font-size:12px}
+.hero-status-dot{width:8px;height:8px;border-radius:50%;background:var(--mint);animation:pulse 2s infinite}
+.sealed-card{z-index:2;animation:card-float 5.6s ease-in-out infinite}
+.bola-card{animation-delay:-2.8s}
+@keyframes card-float{0%,100%{transform:translateY(0) rotate(-.4deg)}50%{transform:translateY(-9px) rotate(.5deg)}}
+.hero-speech{display:block;margin-top:12px;background:var(--cream);color:#1c1608;border-radius:14px;padding:8px 10px;font-size:12px;font-weight:800;line-height:1.35;animation:speech-pop .45s ease both}
+@keyframes speech-pop{from{opacity:0;transform:translateY(5px) scale(.97)}to{opacity:1;transform:none}}
+.match-core{z-index:3}.core-ring.ring-b{inset:-8px;border-color:rgba(53,208,127,.32);animation:ring 3.2s ease-in-out -1.6s infinite}
+.orbit{position:absolute;inset:0;border-radius:50%;animation:orbit-spin 7s linear infinite;pointer-events:none}
+.orbit-b{inset:-16px;animation-duration:11s;animation-direction:reverse}
+.orbit i{position:absolute;left:50%;top:-3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--gold2);box-shadow:0 0 14px rgba(255,216,77,.9)}
+.orbit-b i{background:var(--mint);box-shadow:0 0 14px rgba(53,208,127,.9)}
+@keyframes orbit-spin{to{transform:rotate(360deg)}}
+.hero-stage .core-diamond{animation:core-breathe 2.4s ease-in-out infinite}
+@keyframes core-breathe{50%{transform:rotate(45deg) scale(1.13);box-shadow:0 0 52px rgba(240,185,11,.72)}}
+/* Hero step states mirror the guided trade. */
+.hero-stage[data-step="0"] .offer-envelope{animation:seal-stamp 2.4s ease-in-out infinite}
+.hero-stage[data-step="1"] .character-art .eyes{animation:eyes-track 1.8s ease-in-out infinite}
+.hero-stage[data-step="2"] .state-sparkles,.hero-stage[data-step="4"] .state-sparkles{opacity:1;transform:scale(1)}
+.hero-stage[data-step="2"] .char-sway{animation:char-celebrate 1.5s ease-in-out infinite}
+.hero-stage[data-step="3"] .state-lock{opacity:1;transform:scale(1);animation:lock-swing 2.2s ease-in-out infinite}
+.hero-stage[data-step="4"] .state-token{opacity:1;transform:scale(1);animation:token-spin 2.4s ease-in-out infinite}
+.hero-stage[data-step="2"] .seal-chip,.hero-stage[data-step="3"] .seal-chip,.hero-stage[data-step="4"] .seal-chip{background:rgba(240,185,11,.18);color:var(--gold2);border-color:rgba(240,185,11,.4)}
+
+/* Guided preview: beams, progress, livelier core. */
+.sim-core{position:relative;min-height:190px}
+.sim-beam{width:86px;top:44px}
+.sim-beam.beam-left{left:-58px;transform:rotate(12deg);animation:beam-pulse 2.4s ease-in-out infinite}
+.sim-beam.beam-right{right:-58px;transform:rotate(-12deg);animation:beam-pulse 2.4s ease-in-out -1.2s infinite}
+.sim-core .core-ring{width:104px;height:104px;inset:auto;top:8px}
+.sim-core .core-ring.ring-b{width:132px;height:132px;top:-6px}
+.sim-core .orbit{width:118px;height:118px;inset:auto;top:1px}
+.sim-core .orbit-b{width:148px;height:148px;top:-14px}
+.sim-core .core-diamond{margin-top:34px;animation:core-breathe 2.4s ease-in-out infinite}
+.sim-progress{height:6px;border-radius:999px;background:rgba(255,247,223,.09);overflow:hidden;margin-top:22px}
+.sim-progress span{display:block;height:100%;width:20%;border-radius:999px;background:linear-gradient(90deg,var(--green),var(--gold));transition:width .55s ease}
+.speech{animation:speech-pop .45s ease both}
+.reaction-pop{animation:speech-pop .45s ease both}
+.undercut{animation-duration:5.25s}
+.compare-card .eyes{animation:eyes-blink 3.4s infinite;display:inline-block}
+@keyframes eyes-blink{0%,90%,100%{opacity:1}94%{opacity:.15}}
+.sealed-envelope{animation:envelope-float 4.8s ease-in-out infinite}
+@keyframes envelope-float{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-8px) rotate(1deg)}}
+.envelope-seal{animation:seal-glow 2.6s ease-in-out infinite}
+@keyframes seal-glow{50%{box-shadow:0 0 0 13px rgba(22,163,74,.08),0 0 30px rgba(53,208,127,.55)}}
+
+/* Privacy + Proof tabs */
+.privacy-observer{padding:10px 0 54px}
+.privacy-observer .panel-observer{padding:26px}
+.dig-deeper{padding:44px 26px 26px;margin-bottom:34px}
+.trust-strip{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.trust-strip span{border:1px solid rgba(240,185,11,.32);color:var(--gold2);background:rgba(240,185,11,.07);border-radius:999px;padding:8px 12px;font:700 12px var(--mono)}
+
+/* Trade tab sub-navigation */
+.trade-subnav{position:sticky;top:138px;z-index:40;display:flex;gap:6px;overflow-x:auto;padding:6px;margin:16px 0 2px;background:rgba(11,14,17,.86);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:999px;scrollbar-width:none}
+.trade-subnav::-webkit-scrollbar{display:none}
+.trade-subnav button{flex:0 0 auto;border:0;background:transparent;color:var(--muted);border-radius:999px;padding:9px 14px;font-weight:800;cursor:pointer}
+.trade-subnav button:hover{background:rgba(255,247,223,.08);color:var(--text)}
+.panel{scroll-margin-top:205px}
+
+/* Mobile: unpack. Bottom tabs are the map; each screen breathes. */
+.bottom-nav button{border:0;background:transparent;text-align:center;color:var(--muted);font-weight:850;font-size:12px;padding:8px 2px;border-radius:999px;cursor:pointer;display:grid;gap:1px;place-items:center}
+.bottom-nav button span{font-size:15px;line-height:1;color:var(--gold)}
+.bottom-nav button.active{background:var(--gold);color:#171106}
+.bottom-nav button.active span{color:#171106}
+@media(max-width:680px){
+  .purpose-tabs{display:none}
+  .hero{padding:30px 0 26px;gap:22px}
+  .hero h1{font-size:41px}
+  .eyebrow{font-size:10px;letter-spacing:.1em}
+  .hero-sub{font-size:15px;margin:16px 0}
+  .hero-actions{display:grid;grid-template-columns:1fr 1fr}
+  .hero-actions .btn{padding:13px 10px;font-size:14px}
+  .hero-stage{min-height:468px;padding:54px 12px 44px;border-radius:28px}
+  .hero-status{top:12px;max-width:calc(100% - 24px)}
+  .hero-status small{display:none}
+  .sealed-card{width:calc(50% - 18px);padding:12px;border-radius:20px}
+  .amina-card{left:12px;top:62px}
+  .bola-card{right:12px;bottom:52px}
+  .hero-character{width:74px}
+  .sealed-card strong{font-size:17px}.sealed-card p{font-size:12px;margin:9px 0}
+  .hero-speech{font-size:11px;padding:7px 8px}
+  .match-core{width:92px;height:92px}
+  .match-core small{bottom:-20px;font-size:11px}
+  .stage-caption{left:16px;right:16px;bottom:12px;font-size:12px}
+  .story-section,.preview-section{padding:30px 0}
+  .section-heading h2{font-size:36px}
+  .compare-card{padding:18px;border-radius:24px}
+  .public-rate{font-size:23px}
+  .sealed-envelope{width:164px;height:112px}
+  .sim-shell{padding:14px}
+  .sim-person{padding:12px 8px;border-radius:20px}
+  .sim-character{width:92px}
+  .sim-person strong{font-size:20px}
+  .speech{min-height:54px}
+  .sim-core{min-height:168px}
+  .sim-beam{display:none}
+  .sim-steps{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+  .sim-steps button{padding:9px 2px;font-size:12px}
+  .view-toggle{display:grid;grid-template-columns:1fr 1fr}
+  .settle-strip{padding:14px}
+  .final-cta{padding:22px;border-radius:26px}
+  .privacy-observer{padding-bottom:34px}
+  .privacy-observer .panel-observer{padding:18px}
+  .dig-deeper{padding:30px 18px 20px}
+  .trade-room{padding-top:30px}
+  .trade-subnav{top:70px}
+  .panel{scroll-margin-top:142px}
+  .statusbar{font-size:11px;gap:8px 14px}
+}
+@media(max-width:380px){
+  .hero h1{font-size:37px}
+  .brand-copy strong{font-size:15px}
+  #connectBtn{padding:8px 10px;font-size:12px}
+  .hero-stage{min-height:452px}
+  .sealed-card{width:calc(50% - 15px)}
+  .hero-character{width:66px}
+  .match-core{width:80px;height:80px}
+  .sim-character{width:82px}
+}
+@media(prefers-reduced-motion:reduce){
+  .tab-panel.tab-active,.sealed-card,.particle-field i,.stage-beam,.sim-beam,.orbit,.hero-stage .core-diamond,.sim-core .core-diamond,.sealed-envelope,.envelope-seal,.hero-speech,.speech,.reaction-pop{animation:none!important}
+  .sim-progress span{transition:none}
+}

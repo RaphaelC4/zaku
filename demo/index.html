@@ -11,15 +11,15 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <a class="skip-link" href="#trade-room">Skip to trade room</a>
+    <a class="skip-link" href="#trade-room" data-tab-link="trade">Skip to trade room</a>
     <div id="app">
       <header class="topbar" aria-label="Zaku navigation">
-        <a class="brand" href="#home" aria-label="Zaku home">
+        <a class="brand" href="#home" data-tab-link="home" aria-label="Zaku home">
           <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path class="logo-gold" d="M7 7h50L29 29h28v28H7l28-28H7z"/><path class="logo-green" d="M32 23l9 9-9 9-9-9z"/><circle cx="32" cy="32" r="3.2" fill="#fff7df"/></svg></span>
           <span class="brand-copy"><strong>ZAKU</strong><small>Nigeria first. Built to travel.</small></span>
         </a>
         <nav class="nav-links" aria-label="Homepage sections">
-          <a href="#story">Why Zaku</a><a href="#preview">Watch a trade</a><a href="#trade-room">Trade room</a>
+          <a href="#home" data-tab-link="home">Home</a><a href="#trade-room" data-tab-link="trade">Trade room</a><a href="#story" data-tab-link="privacy">Privacy</a><a href="#proof" data-tab-link="proof">Proof</a>
         </nav>
         <div class="topbar-right">
           <span class="badge" id="chainBadge">BSC testnet · 97</span>
@@ -29,21 +29,31 @@
         </div>
       </header>
 
+      <nav class="purpose-tabs" aria-label="Zaku sections" role="tablist">
+        <button type="button" role="tab" data-tab-target="home" aria-selected="true" class="active"><span>⌂</span>Home</button>
+        <button type="button" role="tab" data-tab-target="trade" aria-selected="false"><span>◆</span>Trade room</button>
+        <button type="button" role="tab" data-tab-target="privacy" aria-selected="false"><span>◉</span>Privacy</button>
+        <button type="button" role="tab" data-tab-target="proof" aria-selected="false"><span>✓</span>Proof</button>
+      </nav>
+
       <main>
-        <section class="hero" id="home">
+        <section class="hero tab-panel" id="home" data-tab-panel="home">
           <div class="hero-copy">
             <p class="eyebrow"><span class="live-dot"></span> Confidential P2P · Zama Protocol · BSC testnet</p>
             <h1>Your price stays private.<br /><span>Your trade still settles.</span></h1>
-            <p class="hero-sub">Seal your rate and amount. Zaku checks for a match without opening either offer, then holds the crypto in escrow until both sides confirm.</p>
+            <p class="hero-sub">Seal rate + amount. Match privately. Settle in escrow.</p>
             <div class="hero-actions">
-              <a class="btn btn-accent btn-large" href="#trade-room">Launch trade room</a>
-              <a class="btn btn-large" href="#preview">Watch a trade</a>
+              <a class="btn btn-accent btn-large" href="#trade-room" data-tab-link="trade">Launch trade room</a>
+              <a class="btn btn-large" href="#preview" data-scroll-target="preview">Watch a trade</a>
             </div>
             <p class="testnet-note">Testnet demo · no real funds · mainnet-ready design</p>
           </div>
 
-          <div class="hero-stage" aria-label="Amina and Bola negotiating through sealed offers">
+          <div class="hero-stage" id="heroStage" data-step="0" aria-label="Amina and Bola negotiating through sealed offers">
             <div class="stage-grid" aria-hidden="true"></div>
+            <div class="particle-field" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="stage-beam beam-left" aria-hidden="true"></div><div class="stage-beam beam-right" aria-hidden="true"></div>
+            <div class="hero-status" aria-live="polite"><span class="hero-status-dot"></span><b id="heroStatus">Sealing offers</b><small id="heroStatusSub">Rate + amount hidden</small></div>
             <article class="sealed-card amina-card">
               <div class="character-art hero-character" aria-hidden="true"><svg viewBox="0 0 180 168" role="img" aria-label="Amina holding a sealed offer">
 <defs><pattern id="ankara-hero" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="18" height="18" fill="#f0b90b"/><path d="M9 1 17 9 9 17 1 9Z" fill="#16a34a"/><circle cx="9" cy="9" r="2.4" fill="#fff7df"/></pattern>
@@ -69,10 +79,10 @@
 <g class="state-token"><circle cx="141" cy="126" r="17" fill="#35d07f"/><text x="141" y="133" text-anchor="middle" font-size="19" font-weight="900" fill="#062b16">₮</text></g>
 </g></svg></div>
               <div><strong>Amina</strong><small>Selling USDT</small></div>
-              <p>Rate <b>••••••</b><br />Amount <b>••••••</b></p>
-              <span class="seal-chip">Sealed</span>
+              <p>Rate <b data-hero-term="rate">••••••</b><br />Amount <b data-hero-term="amount">••••••</b></p>
+              <span class="seal-chip">Sealed</span><span class="hero-speech speech-amina" id="heroAminaSpeech">Oya — sealing my rate.</span>
             </article>
-            <div class="match-core" aria-hidden="true"><span class="core-ring"></span><span class="core-diamond"></span><small>Checked,<br />not opened</small></div>
+            <div class="match-core" aria-hidden="true"><span class="core-ring ring-a"></span><span class="core-ring ring-b"></span><span class="orbit orbit-a"><i></i></span><span class="orbit orbit-b"><i></i></span><span class="core-diamond"></span><small>Checked,<br />not opened</small></div>
             <article class="sealed-card bola-card">
               <div class="character-art hero-character" aria-hidden="true"><svg viewBox="0 0 180 168" role="img" aria-label="Bola checking a receipt on his phone">
 <defs><linearGradient id="agbada-hero" x1="0" x2="1"><stop offset="0" stop-color="#14532d"/><stop offset=".55" stop-color="#16a34a"/><stop offset="1" stop-color="#0b3d20"/></linearGradient>
@@ -98,14 +108,14 @@
 <g class="state-token"><circle cx="39" cy="126" r="17" fill="#35d07f"/><text x="39" y="133" text-anchor="middle" font-size="19" font-weight="900" fill="#062b16">₮</text></g>
 </g></svg></div>
               <div><strong>Bola</strong><small>Buying USDT</small></div>
-              <p>Rate <b>••••••</b><br />Amount <b>••••••</b></p>
-              <span class="seal-chip">Sealed</span>
+              <p>Rate <b data-hero-term="rate">••••••</b><br />Amount <b data-hero-term="amount">••••••</b></p>
+              <span class="seal-chip">Sealed</span><span class="hero-speech speech-bola" id="heroBolaSpeech">My own is sealed too.</span>
             </article>
             <p class="stage-caption">The market sees sealed offers. Only Amina and Bola see the agreed trade.</p>
           </div>
         </section>
 
-        <section class="story-section" id="story">
+        <section class="story-section tab-panel" id="story" data-tab-panel="privacy">
           <div class="section-heading"><p class="eyebrow">The problem</p><h2>Public P2P shows your hand.</h2></div>
           <div class="compare-grid">
             <article class="compare-card public-card">
@@ -127,7 +137,19 @@
           </div>
         </section>
 
-        <section class="preview-section" id="preview">
+        <section class="privacy-observer tab-panel" data-tab-panel="privacy">
+          <div class="section-heading"><p class="eyebrow">Stranger view</p><h2>Try to break it.</h2><p class="section-sub">Same chain. Zero prices.</p></div>
+          <section class="panel panel-observer" id="observerPanel">
+              <h2><span class="step step-warn">!</span> What strangers see</h2>
+              <p class="hint">Same chain. Zero prices. Try to break it.</p>
+              <div class="observer-grid">
+                <div class="observer-data" id="observerData"><div class="observer-empty">Connect and seal an offer to see the public surface.</div></div>
+                <div class="observer-attack"><button id="observerBtn" class="btn btn-danger" disabled>Try public decrypt</button><pre id="observerResult" class="observer-result">// no attempt yet</pre></div>
+              </div>
+          </section>
+        </section>
+
+        <section class="preview-section tab-panel" id="preview" data-tab-panel="home">
           <div class="section-heading row-heading">
             <div><p class="eyebrow">Guided preview</p><h2>Watch one trade.</h2></div>
             <div class="sim-controls" aria-label="Trade preview controls">
@@ -167,7 +189,7 @@
                 <p class="speech" id="aminaSpeech">Oya — sealing my rate.</p>
                 <div class="sim-terms"><span>Rate</span><b data-term="rate">••••••</b><span>Amount</span><b data-term="amount">••••••</b></div>
               </article>
-              <div class="sim-core"><span class="core-diamond"></span><strong id="simTitle">Seal offers</strong><small id="simCaption">Both offers stay hidden.</small></div>
+              <div class="sim-core"><span class="sim-beam beam-left"></span><span class="sim-beam beam-right"></span><span class="core-ring ring-a"></span><span class="core-ring ring-b"></span><span class="orbit orbit-a"><i></i></span><span class="orbit orbit-b"><i></i></span><span class="core-diamond"></span><strong id="simTitle">Seal offers</strong><small id="simCaption">Both offers stay hidden.</small></div>
               <article class="sim-person">
                 <div class="character-art sim-character" aria-hidden="true"><svg viewBox="0 0 180 168" role="img" aria-label="Bola checking a receipt on his phone">
 <defs><linearGradient id="agbada-sim" x1="0" x2="1"><stop offset="0" stop-color="#14532d"/><stop offset=".55" stop-color="#16a34a"/><stop offset="1" stop-color="#0b3d20"/></linearGradient>
@@ -198,6 +220,7 @@
               </article>
               <div class="stranger-veil">Sealed to strangers</div>
             </div>
+            <div class="sim-progress" aria-hidden="true"><span id="simProgress"></span></div>
             <div class="sim-steps" role="tablist" aria-label="Trade steps">
               <button type="button" data-sim-step="0" class="active">1 Seal</button>
               <button type="button" data-sim-step="1">2 Match</button>
@@ -221,21 +244,22 @@
           <p class="privacy-line">Strangers see addresses and timing. They do not see rate, amount, or fill.</p>
         </section>
 
-        <section class="final-cta">
+        <section class="final-cta tab-panel" data-tab-panel="home">
           <div><p class="eyebrow">Ready when Zama BSC mainnet lands</p><h2>Nigeria first. Built to travel.</h2></div>
-          <a class="btn btn-accent btn-large" href="#trade-room">Launch trade room</a>
+          <a class="btn btn-accent btn-large" href="#trade-room" data-tab-link="trade">Launch trade room</a>
         </section>
 
-        <details class="dig-deeper" id="proof">
-          <summary>Dig deeper <span>Proof · serious desks · honest limits</span></summary>
+        <section class="dig-deeper tab-panel" id="proof" data-tab-panel="proof">
+          <div class="section-heading"><p class="eyebrow">Proof</p><h2>Serious underneath.</h2><p class="section-sub">What is proven, who it serves, and what still leaks.</p></div>
           <div class="drawer-grid">
             <article><h3>Proof</h3><p>Encrypted side, price and size. Ciphertext matching. Consent-gated reveal. Observer public-decrypt denial. Escrow receipt checks.</p><a href="https://github.com/RaphaelC4/zaku" target="_blank" rel="noreferrer">View GitHub repo</a></article>
             <article><h3>For serious desks</h3><p>Named-counterparty offers, batch crossing, assistant relay permission, dispute path, and mainnet-ready deployment parameters.</p></article>
             <article><h3>Honest limits</h3><p>Addresses, timing, offer existence and named counterparties remain public. The naira bank leg is confirmed by people, not verified by the contract. Testnet only today.</p><a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">Read threat model</a></article>
           </div>
-        </details>
+          <div class="trust-strip"><span>Zama FHE</span><span>BSC testnet</span><span>Observer denied</span><span>Open source</span></div>
+        </section>
 
-        <section class="trade-room" id="trade-room">
+        <section class="trade-room tab-panel" id="trade-room" data-tab-panel="trade">
           <div class="trade-head">
             <div><p class="eyebrow">Real build · BSC testnet</p><h2>Trade room</h2><p>Connect a wallet, seal an offer, match privately, then settle through escrow.</p></div>
             <span class="room-badge">No real funds</span>
@@ -254,6 +278,14 @@
             The pool contract is not live yet — drip test tBNB to <code id="deployAddr"></code>, then run
             <code>forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast</code>
           </div>
+
+          <nav class="trade-subnav" aria-label="Trade room sections">
+            <button type="button" data-scroll-target="composerPanel">Offer</button>
+            <button type="button" data-scroll-target="matchPanel">Match</button>
+            <button type="button" data-scroll-target="quotesPanel">Sealed offers</button>
+            <button type="button" data-scroll-target="tapePanel">Escrow</button>
+            <button type="button" data-scroll-target="agentPanel">Assistant</button>
+          </nav>
 
           <div class="grid">
             <section class="panel" id="composerPanel">
@@ -308,14 +340,6 @@
               <p class="fineprint" id="agentState">You sign permission for one exact sealed offer. The assistant can relay it, never change it.</p>
             </section>
 
-            <section class="panel panel-observer" id="observerPanel">
-              <h2><span class="step step-warn">!</span> What strangers see</h2>
-              <p class="hint">Same chain. Zero prices. Try to break it.</p>
-              <div class="observer-grid">
-                <div class="observer-data" id="observerData"><div class="observer-empty">Connect and seal an offer to see the public surface.</div></div>
-                <div class="observer-attack"><button id="observerBtn" class="btn btn-danger" disabled>Try public decrypt</button><pre id="observerResult" class="observer-result">// no attempt yet</pre></div>
-              </div>
-            </section>
           </div>
 
           <footer class="log-wrap"><div class="log-label">Activity</div><pre id="log" class="log">&gt; Zaku ready — connect a BSC testnet wallet to start</pre></footer>
@@ -330,8 +354,11 @@
         <small>Dispute resolver is a trusted role today. Pitch video shows the earlier v4 flow; this demo runs v8 escrow.</small>
       </footer>
 
-      <nav class="bottom-nav" aria-label="Mobile navigation">
-        <a href="#home">Home</a><a href="#story">Why</a><a href="#preview">Watch</a><a href="#trade-room" class="bottom-cta">Trade</a>
+      <nav class="bottom-nav" aria-label="Mobile sections" role="tablist">
+        <button type="button" role="tab" data-tab-target="home" aria-selected="true" class="active"><span>⌂</span>Home</button>
+        <button type="button" role="tab" data-tab-target="trade" aria-selected="false"><span>◆</span>Trade</button>
+        <button type="button" role="tab" data-tab-target="privacy" aria-selected="false"><span>◉</span>Privacy</button>
+        <button type="button" role="tab" data-tab-target="proof" aria-selected="false"><span>✓</span>Proof</button>
       </nav>
     </div>
     <script type="module" src="/src/main.ts"></script>
