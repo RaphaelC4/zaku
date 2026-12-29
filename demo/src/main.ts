@@ -7,6 +7,7 @@
 // mandate over sealed handles, a second wallet relays it on-chain.
 
 import "./style.css";
+import { initHomePreview } from "./home";
 import { connect, type Session } from "./chain";
 import {
   ZAKU_ADDRESS,
@@ -97,6 +98,7 @@ const tapeList = $("#tapeList");
 const observerData = $("#observerData");
 const observerBtn = $<HTMLButtonElement>("#observerBtn");
 const observerResult = $("#observerResult");
+const observerState = $("#observerState");
 const logEl = $("#log");
 
 const statusPool = $("#statusPool");
@@ -380,8 +382,17 @@ function updateButtons(): void {
   const cooling = cdSecs > 0;
   sealBtn.disabled = !ready;
   matchBtn.disabled = !ready || cooling;
-  matchBtn.textContent = cooling ? `MATCH ON CIPHERTEXT · wait ${cdSecs}s` : "MATCH ON CIPHERTEXT";
+  matchBtn.textContent = cooling ? `Check match privately · wait ${cdSecs}s` : "Check match privately";
   observerBtn.disabled = !(session !== null && matches.length > 0);
+  if (observerState) {
+    observerState.textContent = !session
+      ? "Not ready yet — connect a wallet, then seal + match two offers in the Trade room first."
+      : matches.length === 0
+        ? quotes.length === 0
+          ? "Step 1 of 3 — seal an offer in the Trade room, then match it. Nothing sealed to attack yet."
+          : "Step 1 of 3 — offers are sealed. Now check a match privately in the Trade room, then come back."
+        : `Ready — latest match #${matches[matches.length - 1].id} is sealed. Press “Try to open it”: a refusal means strangers stay locked out.`;
+  }
   updateBatchBar(ready);
   updateAgentState();
 }
@@ -396,7 +407,7 @@ function armMatchCooldown(): void {
  *  (active, expiry, distinct makers) so a doomed batch never gets signed. */
 function updateBatchBar(ready: boolean): void {
   const n = batchSel.size;
-  batchBtn.textContent = n > 0 ? `CROSS BATCH (${n}/${BATCH_MAX})` : "CROSS BATCH";
+  batchBtn.textContent = n > 0 ? `Check several offers (${n}/${BATCH_MAX})` : "Check several offers";
 
   const sel = [...batchSel]
     .map((id) => quotes.find((q) => q.id === id))
@@ -417,13 +428,13 @@ function updateBatchBar(ready: boolean): void {
   const cdSecs = Math.ceil((matchCooldownUntil - Date.now()) / 1000);
   if (cdSecs > 0) {
     why = `match cooldown ${cdSecs}s — the pool allows one match attempt per ${MATCH_COOLDOWN_S}s per wallet`;
-  } else if (n === 0) why = "2–6 quotes → every eligible pair becomes a sealed match in ONE tx";
-  else if (n === 1) why = "pick at least one more sealed quote";
-  else if (gone) why = `Q#${gone.id} is no longer active — untick it`;
-  else if (stale) why = `Q#${stale.id} has expired — untick it`;
-  else if (oneMaker) why = "all selected quotes are one maker — no pair can cross";
+  } else if (n === 0) why = "Select 2–6 sealed offers to check several at once.";
+  else if (n === 1) why = "Pick at least one more sealed offer.";
+  else if (gone) why = `Offer #${gone.id} is no longer active — untick it.`;
+  else if (stale) why = `Offer #${stale.id} has expired — untick it.`;
+  else if (oneMaker) why = "All selected offers are from one trader — no pair can match.";
   else if (eligible === 0) {
-    why = "no eligible pair — a named quote only matches the wallet it names; untick it or add that wallet's quote";
+    why = "No eligible pair — a named offer only matches the wallet it names.";
   } else {
     why = `${n} quotes · ${eligible} eligible pair${eligible === 1 ? "" : "s"} → sealed match${
       eligible === 1 ? "" : "es"
@@ -444,25 +455,25 @@ function updateAgentState(): void {
   if (!mandate) {
     relayBtn.disabled = true;
     agentState.textContent =
-      "the maker signs EIP-712 over the exact handles + named counterparty — one mandate, one quote; the agent can relay it, never change it";
+      "You sign permission for one exact sealed offer. The assistant can relay it, never change it.";
     return;
   }
   const expired = Date.now() / 1000 > Number(mandate.expiry);
   if (!session) {
     relayBtn.disabled = true;
-    agentState.textContent = `mandate ready — maker ${short(mandate.maker)} → agent ${short(
+    agentState.textContent = `Permission ready — trader ${short(mandate.maker)} → assistant ${short(
       mandate.agent,
-    )} · target ${isZeroAddr(mandate.counterparty) ? "open" : short(mandate.counterparty)} · connect the agent wallet to relay (it survives the reload)`;
+    )} · target ${isZeroAddr(mandate.counterparty) ? "open" : short(mandate.counterparty)} · connect the assistant wallet to relay (saved after reload)`;
     return;
   }
   const isAgent = session.account.toLowerCase() === mandate.agent.toLowerCase();
   relayBtn.disabled = !isAgent || expired;
   if (!isAgent) {
-    agentState.textContent = `switch to the agent wallet ${short(mandate.agent)} to relay — the mandate is saved across the reload`;
+    agentState.textContent = `Switch to the assistant wallet ${short(mandate.agent)} to relay.`;
   } else if (expired) {
-    agentState.textContent = "mandate expired — switch back to the maker and sign a fresh one";
+    agentState.textContent = "Permission expired — switch back to the trader and sign a fresh one.";
   } else {
-    agentState.textContent = `connected as the agent — RELAY QUOTE publishes the maker's sealed terms, byte-for-byte`;
+    agentState.textContent = `Connected as assistant — Relay offer publishes the trader's sealed terms exactly.`;
   }
 }
 
@@ -470,7 +481,7 @@ function updateAgentState(): void {
 
 function renderQuotes(): void {
   if (quotes.length === 0) {
-    quoteList.innerHTML = `<tr class="empty-row"><td colspan="7">no quotes yet — seal one</td></tr>`;
+    quoteList.innerHTML = `<tr class="empty-row"><td colspan="7">No offers yet — seal one.</td></tr>`;
     return;
   }
 
@@ -484,15 +495,15 @@ function renderQuotes(): void {
       if (q.active) {
         actions.push(
           `<button class="btn btn-ghost${pickId === q.id ? " picked" : ""}" data-pick="${q.id}">${
-            pickId === q.id ? "PICKED ✓" : "MATCH"
+            pickId === q.id ? "Picked ✓" : "Match"
           }</button>`,
         );
         const sel = batchSel.has(q.id);
         actions.push(
-          `<button class="btn btn-ghost${sel ? " picked" : ""}" data-batch="${q.id}">${sel ? "✓ BATCH" : "+ BATCH"}</button>`,
+          `<button class="btn btn-ghost${sel ? " picked" : ""}" data-batch="${q.id}">${sel ? "✓ Selected" : "+ Batch"}</button>`,
         );
       }
-      if (q.active && mine) actions.push(`<button class="btn btn-ghost" data-cancel="${q.id}">CANCEL</button>`);
+      if (q.active && mine) actions.push(`<button class="btn btn-ghost" data-cancel="${q.id}">Cancel</button>`);
       const makerLabel = mine ? `<span class="mine">${short(q.maker)}</span>` : short(q.maker);
       return `<tr>
         <td class="mono-strong">#${q.id}</td>
@@ -519,7 +530,7 @@ function renderQuotes(): void {
 
 function renderTape(): void {
   if (matches.length === 0) {
-    tapeList.innerHTML = `<div class="tape-empty">no matches yet — pick two quotes in step 3</div>`;
+    tapeList.innerHTML = `<div class="tape-empty">No matches yet — pick two sealed offers.</div>`;
     return;
   }
 
@@ -551,29 +562,29 @@ function renderTape(): void {
       if (rev) {
         if (rev.matched) {
           cls += " filled";
-          main = `<span class="tape-main"><span class="tape-fill">FILLED @ ${fmtRate(rev.fillPrice)}</span> · ${fmtSize(rev.fillSize)} USDT</span>`;
+          main = `<span class="tape-main"><span class="tape-fill">Agreed @ ${fmtRate(rev.fillPrice)}</span> · ${fmtSize(rev.fillSize)} USDT</span>`;
         } else {
           cls += " void";
-          main = `<span class="tape-main"><span class="tape-void">NO FILL — quotes did not cross</span></span>`;
+          main = `<span class="tape-main"><span class="tape-void">No match — offers did not cross</span></span>`;
         }
       } else if (bothOpen) {
         cls += " filled";
-        main = `<span class="tape-main">${pair} — <span class="tape-open">opened by both — ready to reveal</span></span>`;
+        main = `<span class="tape-main">${pair} — <span class="tape-open">opened by both — ready to reveal agreed trade</span></span>`;
       } else if (dead === "cancelled") {
         cls += " void";
-        main = `<span class="tape-main">${pair} — <span class="tape-void">a quote was cancelled — nothing to open</span></span>`;
+        main = `<span class="tape-main">${pair} — <span class="tape-void">an offer was cancelled — nothing to open</span></span>`;
       } else if (dead === "expired") {
         cls += " void";
-        main = `<span class="tape-main">${pair} — <span class="tape-void">a quote expired — reveal no longer possible</span></span>`;
+        main = `<span class="tape-main">${pair} — <span class="tape-void">an offer expired — reveal no longer possible</span></span>`;
       } else if (mineOpen) {
-        main = `<span class="tape-main">${pair} — <span class="tape-wait">open requested — waiting for counterparty's consent</span></span>`;
+        main = `<span class="tape-main">${pair} — <span class="tape-wait">open requested — waiting for the other trader</span></span>`;
       } else if (party) {
-        main = `<span class="tape-main">${pair} — <span class="tape-void">verdict sealed — you must open to decrypt</span></span>`;
+        main = `<span class="tape-main">${pair} — <span class="tape-void">result sealed — open to reveal</span></span>`;
       } else {
-        main = `<span class="tape-main">${pair} — <span class="tape-void">verdict sealed</span></span>`;
+        main = `<span class="tape-main">${pair} — <span class="tape-void">result sealed</span></span>`;
       }
 
-      const sub = `<span class="tape-sub">Q#${m.quoteA} ${qa ? short(qa.maker) : "?"} · Q#${m.quoteB} ${qb ? short(qb.maker) : "?"}${party ? " · you are a party" : ""}${escrowChip(m.id)}</span>`;
+      const sub = `<span class="tape-sub">Q#${m.quoteA} ${qa ? short(qa.maker) : "?"} · Q#${m.quoteB} ${qb ? short(qb.maker) : "?"}${party ? " · you are in this trade" : ""}${escrowChip(m.id)}</span>`;
 
       const actions: string[] = [];
       if (rev) {
@@ -593,11 +604,11 @@ function renderTape(): void {
         const rec = receipts.get(m.id);
         if (e.state !== 0 && e.receipt !== ZERO_HANDLE) {
           if (party && rec === undefined) {
-            actions.push(`<button class="btn btn-ghost" data-receipt="${m.id}">CHECK RECEIPT</button>`);
+            actions.push(`<button class="btn btn-ghost" data-receipt="${m.id}">Check receipt</button>`);
           } else if (rec !== undefined) {
             if (rec < rev.fillSize) {
               actions.push(
-                `<span class="tape-void">RECEIPT ${fmtSize(rec)} USDT &lt; FILL ${fmtSize(rev.fillSize)} — short: do not pay naira, dispute</span>`,
+                `<span class="tape-void">Receipt ${fmtSize(rec)} USDT &lt; agreed ${fmtSize(rev.fillSize)} — short — do not pay naira; dispute</span>`,
               );
             } else {
               actions.push(`<span class="tape-escrow e-locked">receipt ✓ ${fmtSize(rec)} USDT in escrow</span>`);
@@ -609,57 +620,57 @@ function renderTape(): void {
           // no fill crossed — nothing to hold in escrow
         } else if (e.state === 0) {
           if (seller) {
-            actions.push(`<button class="btn btn-ghost" data-lock="${m.id}">LOCK IN ESCROW</button>`);
+            actions.push(`<button class="btn btn-ghost" data-lock="${m.id}">Lock in escrow</button>`);
             if (rev.fillSize > SETTLE_SHIELD) {
               actions.push(
                 `<span class="tape-void">fill ${fmtSize(rev.fillSize)} USDT is above the ${fmtSize(SETTLE_SHIELD)} USDC demo shield — the lock can only pull 1,000, so the receipt will be short</span>`,
               );
             }
           } else if (party) {
-            actions.push(`<span class="tape-void">waiting for the seller to lock the fill</span>`);
+            actions.push(`<span class="tape-void">Waiting for seller to lock escrow</span>`);
           }
         } else if (e.state === 1) {
           // v4 attestation gates the v5 escrow: both → release, payer claim → no refund
           if (bothAttested) {
-            actions.push(`<button class="btn btn-ghost" data-release="${m.id}">RELEASE FILL</button>`);
+            actions.push(`<button class="btn btn-ghost" data-release="${m.id}">Release crypto</button>`);
           } else if (mineIdx >= 0 && conf[mineIdx]) {
-            actions.push(`<span class="tape-void">you attested — waiting for the other side</span>`);
+            actions.push(`<span class="tape-void">You confirmed — waiting for the other side</span>`);
           } else if (mineIdx >= 0) {
-            // v8 hard gate: CONFIRM NGN PAID stays disabled until this wallet's
+            // v8 hard gate: Confirm naira received stays disabled until this wallet's
             // receipt check shows the escrow holds at least the full fill.
             const covers = rec !== undefined && rec >= rev.fillSize;
             if (covers) {
-              actions.push(`<button class="btn btn-ghost" data-confirm="${m.id}">CONFIRM NGN PAID</button>`);
+              actions.push(`<button class="btn btn-ghost" data-confirm="${m.id}">Confirm naira received</button>`);
             } else {
               const why =
                 rec === undefined
-                  ? "CHECK RECEIPT first — CONFIRM NGN PAID unlocks only when the receipt covers the fill"
-                  : `receipt is short (${fmtSize(rec)} &lt; ${fmtSize(rev.fillSize)} USDT) — do not pay naira, dispute instead`;
+                  ? "Check receipt first — Confirm naira received unlocks only when the receipt covers the fill"
+                  : `receipt is short (${fmtSize(rec)} &lt; ${fmtSize(rev.fillSize)} USDT) — do not pay naira; dispute instead`;
               actions.push(
-                `<button class="btn btn-ghost" data-confirm="${m.id}" disabled>CONFIRM NGN PAID</button><span class="tape-void">${why}</span>`,
+                `<button class="btn btn-ghost" data-confirm="${m.id}" disabled>Confirm naira received</button><span class="tape-void">${why}</span>`,
               );
             }
           }
           if (poolConfig && left <= 0 && !bothAttested && !payerClaimed) {
-            actions.push(`<button class="btn btn-ghost" data-refund="${m.id}">REFUND TO SELLER</button>`);
+            actions.push(`<button class="btn btn-ghost" data-refund="${m.id}">Refund seller</button>`);
           }
           if (party && !bothAttested) {
-            actions.push(`<button class="btn btn-ghost btn-danger" data-dispute="${m.id}">DISPUTE</button>`);
+            actions.push(`<button class="btn btn-ghost btn-danger" data-dispute="${m.id}">Dispute</button>`);
           }
         }
 
         // arbiter panel — only when the connected wallet IS the arbiter
         if ((e.state === 1 || e.state === 2) && isArbiter()) {
-          actions.push(`<button class="btn btn-ghost" data-rule-rel="${m.id}">RULE: RELEASE</button>`);
-          actions.push(`<button class="btn btn-ghost" data-rule-ref="${m.id}">RULE: REFUND</button>`);
+          actions.push(`<button class="btn btn-ghost" data-rule-rel="${m.id}">Resolver: release</button>`);
+          actions.push(`<button class="btn btn-ghost" data-rule-ref="${m.id}">Resolver: refund</button>`);
           if (e.state === 2) {
-            actions.push(`<button class="btn btn-ghost btn-danger" data-void="${m.id}">VOID (no receipt)</button>`);
+            actions.push(`<button class="btn btn-ghost btn-danger" data-void="${m.id}">Void (no receipt)</button>`);
           }
         }
       } else if (bothOpen) {
-        actions.push(`<button class="btn btn-ghost" data-reveal="${m.id}">REVEAL FILL${party ? "" : " (you're not a party)"}</button>`);
+        actions.push(`<button class="btn btn-ghost" data-reveal="${m.id}">Reveal agreed trade${party ? "" : " (not your trade)"}</button>`);
       } else if (party && !mineOpen && !dead) {
-        actions.push(`<button class="btn btn-ghost" data-open="${m.id}">OPEN MATCH</button>`);
+        actions.push(`<button class="btn btn-ghost" data-open="${m.id}">Open match</button>`);
       }
 
       const action = actions.join(" ");
@@ -716,15 +727,15 @@ function escrowChip(matchId: number): string {
       ? ` · <span class="tape-escrow e-locked">escrow · ${fmtWindow(left)}</span>`
       : ` · <span class="tape-escrow e-locked">escrow · refund available</span>`;
   }
-  if (e.state === 2) return ` · <span class="tape-escrow e-disputed">disputed · arbiter must rule</span>`;
-  if (e.state === 3) return ` · <span class="tape-escrow e-released">released · fill moved</span>`;
-  if (e.state === 4) return ` · <span class="tape-escrow e-refunded">refunded · fill back to seller</span>`;
+  if (e.state === 2) return ` · <span class="tape-escrow e-disputed">disputed · resolver must rule</span>`;
+  if (e.state === 3) return ` · <span class="tape-escrow e-released">released · crypto moved</span>`;
+  if (e.state === 4) return ` · <span class="tape-escrow e-refunded">refunded · crypto back to seller</span>`;
   return ` · <span class="tape-escrow e-voided">voided · bond slashed</span>`;
 }
 
 function renderObserver(): void {
   if (quotes.length === 0 && matches.length === 0) {
-    observerData.innerHTML = `<div class="observer-empty">connect + seal a quote to see the public surface</div>`;
+    observerData.innerHTML = `<div class="observer-empty">Nothing to attack yet. Connect, seal an offer in the Trade room, match it — then this panel shows exactly what strangers can see.</div>`;
     return;
   }
 
@@ -802,7 +813,7 @@ async function onConnect(): Promise<void> {
     session = await connect();
     setObserverSdk(session.sdk);
     accountBadge.textContent = `${short(session.account, 4)} · connected`;
-    connectBtn.textContent = "DISCONNECT";
+    connectBtn.textContent = "Disconnect";
     connectBtn.classList.remove("btn-accent");
     connectBtn.classList.add("btn-ghost");
 
@@ -842,10 +853,10 @@ function onDisconnect(): void {
 
   accountBadge.textContent = "not connected";
   balanceBadge.textContent = "— tBNB";
-  connectBtn.textContent = "CONNECT WALLET";
+  connectBtn.textContent = "Connect wallet";
   connectBtn.classList.remove("btn-ghost");
   connectBtn.classList.add("btn-accent");
-  observerResult.textContent = "// no attempt yet";
+  observerResult.textContent = "No attempt yet. Press “Try to open it” after a match — the real result shows here.";
 
   renderAll();
   log("disconnected — reconnect any time", "ok");
@@ -1078,7 +1089,7 @@ async function onReveal(id: number): Promise<void> {
     const rev = await revealFill(session, m);
     reveals.set(id, rev);
     if (rev.matched) {
-      log(`FILLED @ ${fmtRate(rev.fillPrice)} · ${fmtSize(rev.fillSize)} USDT — visible to you only`, "ok");
+      log(`Agreed @ ${fmtRate(rev.fillPrice)} · ${fmtSize(rev.fillSize)} USDT — visible to you only`, "ok");
     } else {
       log(`match #${id}: no fill — quotes did not cross`, "ok");
     }
@@ -1270,7 +1281,7 @@ async function onConfirm(id: number): Promise<void> {
   // covers the fill, and this check stops any other path from attesting early.
   if (!rev || !rev.matched || rec === undefined || rec < rev.fillSize) {
     log(
-      "CONFIRM NGN PAID is locked — CHECK RECEIPT first; it unlocks only when the escrow receipt covers the fill",
+      "Confirm naira received is locked — Check receipt first; it unlocks only when the escrow receipt covers the fill",
       "err",
     );
     return;
@@ -1289,14 +1300,14 @@ async function onConfirm(id: number): Promise<void> {
 async function onObserverAttempt(): Promise<void> {
   const m = matches[matches.length - 1];
   if (!m) return;
-  observerResult.textContent = `// asking the relayer to publicly decrypt\n// ${m.fillPrice}`;
+  observerResult.textContent = `Asking the network to show everybody the agreed rate of match #${m.id}…\n(tech: public-decrypt request on the fill ciphertext handle)`;
   try {
     const out = await attemptObserverDecrypt(m.fillPrice);
-    observerResult.textContent = `// UNEXPECTED — this should never happen\n${out}`;
+    observerResult.textContent = `⚠ UNEXPECTED — it opened. This should never happen; treat confidentiality as broken and report it.\n${out}`;
     log("observer decrypt SUCCEEDED — confidentiality broken, report this", "err");
   } catch (e) {
     const msg = errText(e);
-    observerResult.textContent = `✗ ACCESS DENIED\n\nthe fill handle is not publicly decryptable.\nZaku never grants public ACL on fill data.\n\nrelayer said: ${msg.slice(0, 300)}`;
+    observerResult.textContent = `✗ REFUSED — pass ✓\n\nStrangers cannot open the agreed rate. Only the two traders hold the key.\n(tech: fill ciphertext has no public decrypt permission / ACL)\n\nNetwork said: ${msg.slice(0, 300)}`;
     log("observer public-decrypt denied — fill stays sealed", "ok");
   }
 }
@@ -1452,4 +1463,5 @@ function init(): void {
   }, 1000);
 }
 
+initHomePreview();
 init();

@@ -3,252 +3,561 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ZAKU — private RFQ for naira/USDT P2P desks</title>
-    <meta
-      name="description"
-      content="Sealed quotes in. One number out. Private RFQ with FHE-encrypted matching — built on Zama Protocol, BNB Smart Chain testnet."
-    />
+    <title>Zaku — trade privately. Settle safely.</title>
+    <meta name="description" content="Zaku lets Nigerian P2P traders negotiate price and size without exposing their book, then settle through escrow. Built on Zama Protocol, BNB Smart Chain testnet." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23fff7df'/%3E%3Cpath d='M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0v5.5a8.7 6.5 0 0 1-17.3 0 8.7 6.5 0 0 1-17.4 0 8.7 6.5 0 0 1-17.3 0Z' fill='%23f0b90b'/%3E%3Cpath d='M13 33v20M51 33v20' stroke='%23171106' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M32 34 45 47 32 60 19 47Z' fill='%230e8a56'/%3E%3Cpath d='M32 40.5 38.5 47 32 53.5 25.5 47Z' fill='%23fff7df'/%3E%3Ccircle cx='32' cy='45.8' r='2.3' fill='%23171106'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;0,800;0,900;1,800&family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   </head>
   <body>
+    <a class="skip-link" href="#trade-room" data-tab-link="trade">Skip</a>
     <div id="app">
-      <header class="topbar">
-        <div class="brand">
-          <span class="brand-mark">ZAKU</span>
-          <span class="brand-tag">sealed quotes in · one number out</span>
-        </div>
+      <header class="topbar" aria-label="Zaku navigation">
+        <a class="brand" href="#home" data-tab-link="home" aria-label="Zaku home">
+          <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img" aria-hidden="true" focusable="false"><path d="M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0v5.5a8.7 6.5 0 0 1-17.3 0 8.7 6.5 0 0 1-17.4 0 8.7 6.5 0 0 1-17.3 0Z" fill="#f0b90b"/><path d="M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0" fill="none" stroke="#0e8a56" stroke-width="3.4" stroke-linecap="round"/><path d="M13 33v20M51 33v20" stroke="#171106" stroke-width="4" stroke-linecap="round"/><path d="M32 34 45 47 32 60 19 47Z" fill="#0e8a56"/><path d="M32 34 45 47H19Z" fill="#16a34a"/><path d="M32 40.5 38.5 47 32 53.5 25.5 47Z" fill="#fff7df"/><circle cx="32" cy="45.8" r="2.3" fill="#171106"/><path d="M32 47.4v3.4" stroke="#171106" stroke-width="2.6" stroke-linecap="round"/></svg></span>
+          <span class="brand-copy"><strong>ZAKU</strong><small>Private P2P · Nigeria</small></span>
+        </a>
+        <nav class="nav-links" aria-label="Main">
+          <a href="#home" data-tab-link="home">Home</a><a href="#trade-room" data-tab-link="trade">Trade room</a><a href="#story" data-tab-link="privacy">Privacy</a><a href="#proof" data-tab-link="proof">Proof</a>
+        </nav>
         <div class="topbar-right">
-          <span class="badge" id="chainBadge">BSC TESTNET · 97</span>
+          <span class="badge" id="chainBadge">BSC 97</span>
           <span class="badge badge-ghost" id="balanceBadge">— tBNB</span>
-          <span class="badge badge-ghost" id="accountBadge">not connected</span>
-          <button id="connectBtn" class="btn btn-accent">CONNECT WALLET</button>
+          <span class="badge badge-ghost" id="accountBadge">—</span>
+          <button id="connectBtn" class="btn btn-accent">Connect</button>
         </div>
       </header>
 
-      <section class="hero">
-        <p class="hero-kicker">Zaku — built on Zama Protocol · BNB Smart Chain testnet</p>
-        <h1>Your book<br /><span class="hero-accent">stays yours.</span></h1>
-        <p class="hero-sub">
-          A private RFQ for naira/USDT P2P traders. Your price, side and size are
-          encrypted before they touch the chain, matching runs on ciphertext, and
-          the fill is held in escrow until both sides confirm the naira leg.
-        </p>
+      <main>
+        <div class="pz" data-view="trader">
+<header class="hero tab-panel" id="home" data-tab-panel="home">
+  <canvas id="pz-field" aria-hidden="true"></canvas>
+  <div class="hero-grid-bg" aria-hidden="true"></div>
+  <div class="wrap hero-in"><div class="hero-layout"><div class="hero-copy">
+    <span class="chip" data-hero><span class="dot"></span> ₦ ⇄ USDT · Private P2P · Testnet</span>
+    <h1 data-hero>Your price stays <span class="hl">private.</span><br>Your trade still <span class="outline">settles.</span></h1>
+    <p class="hero-sub" data-hero>Seal rate + amount. <b>Match unseen.</b></p>
+    <div class="hero-ctas" data-hero>
+      <a class="btn btn-y" href="#preview" id="pz-watchBtn" data-scroll-target="preview">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4c0 .9 1 1.5 1.8 1L20 13a1.2 1.2 0 0 0 0-2L8.8 3.8C8 3.3 7 3.9 7 4.8Z"/></svg>
+        Watch a trade</a>
+      <a class="btn btn-g" href="#trade-room" data-tab-link="trade">Launch trade room
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+    </div>
+    <p class="hero-note" data-hero>Testnet · no real funds</p></div>
 
-        <div class="story">
-          <div class="story-card">
-            <h3>What breaks today</h3>
-            <p>
-              Post your size and the whole book sees it. Send the USDT and the
-              bank transfer can still fail to arrive.
-            </p>
+    <div class="stage" data-hero aria-label="Two sealed offers being checked for a match">
+      <div class="stage-head">
+        <span class="t">Sealed</span>
+        <span class="live"><i></i> Checking</span>
+      </div>
+      <div class="duel">
+        <div class="beam beam-l" aria-hidden="true"></div>
+        <div class="beam beam-r" aria-hidden="true"></div>
+        <article class="offer">
+          <div class="who">
+            <span class="avatar av-a" aria-hidden="true"><svg viewBox="52 2 116 128" focusable="false"><rect width="220" height="168" fill="#241b08"/><path d="M40 168c4-40 32-56 70-56s66 16 70 56Z" fill="#d99e06"/><path d="M92 114h36l-18 26Z" fill="#f2ecdd"/><ellipse cx="110" cy="72" rx="34" ry="38" fill="#7c4c2a"/><path d="M74 64c-4-34 18-50 36-50s40 16 36 50c-14-14-58-14-72 0Z" fill="#f0b90b"/><circle cx="140" cy="30" r="13" fill="#ffd84d"/><g fill="#0e8a56"><circle cx="94" cy="34" r="3"/><circle cx="110" cy="28" r="3.4"/><circle cx="126" cy="34" r="3"/></g><path d="M94 118c5 8 27 8 32 0" fill="none" stroke="#ffd84d" stroke-width="3" stroke-linecap="round"/><path d="M80 44c18-12 42-12 60 0" fill="none" stroke="#c79408" stroke-width="4" stroke-linecap="round"/><circle cx="75" cy="88" r="5" fill="none" stroke="#ffd84d" stroke-width="3"/><circle cx="145" cy="88" r="5" fill="none" stroke="#ffd84d" stroke-width="3"/><ellipse cx="97" cy="72" rx="5.5" ry="6.5" fill="#fff"/><ellipse cx="123" cy="72" rx="5.5" ry="6.5" fill="#fff"/><circle cx="97" cy="73" r="3" fill="#1c120a"/><circle cx="123" cy="73" r="3" fill="#1c120a"/><path d="M99 93c7 6 15 6 22 0" fill="none" stroke="#3d2113" stroke-width="3.5" stroke-linecap="round"/></svg></span>
+            <span><span class="name">Amina</span><br><span class="side">Selling USDT</span></span>
+            <span class="seal-tag"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Sealed</span>
           </div>
-          <div class="story-card">
-            <h3>What Zaku hides</h3>
-            <p>
-              Side, price and size stay ciphertext from seal to match. Only the
-              two counterparties ever decrypt a fill. Both sides become public at
-              settlement — in this demo only the seller locks, so the locker is the
-              seller and the other party is the buyer; price, size and fill stay sealed.
-            </p>
+          <dl>
+            <div class="row"><dt>Lowest</dt><dd class="masked scramble" data-text="₦ •,•••">₦ •,•••</dd></div>
+            <div class="row"><dt>Amount</dt><dd class="masked scramble" data-text="••• USDT">••• USDT</dd></div>
+          </dl>
+        </article>
+        <div class="core" aria-hidden="true">
+          <span class="ring"></span><span class="ring ring2"></span><span class="ring ring3"></span>
+          <span class="orb">
+            <svg class="zaku-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0v5.5a8.7 6.5 0 0 1-17.3 0 8.7 6.5 0 0 1-17.4 0 8.7 6.5 0 0 1-17.3 0Z" fill="#171106"/><path d="M13 33v18M51 33v18" stroke="#171106" stroke-width="4" stroke-linecap="round"/><path class="mark-knot" d="M32 34 45 47 32 60 19 47Z" fill="#0a5c3a"/><path d="M32 40.5 38.5 47 32 53.5 25.5 47Z" fill="#f5f2e9"/><circle cx="32" cy="45.8" r="2.3" fill="#171106"/><path d="M32 47.4v3.4" stroke="#171106" stroke-width="2.6" stroke-linecap="round"/></svg>
+          </span>
+          <span class="core-label">Checked, not opened</span>
+        </div>
+        <article class="offer">
+          <div class="who">
+            <span class="avatar av-b" aria-hidden="true"><svg viewBox="52 2 116 128" focusable="false"><rect width="220" height="168" fill="#0a2016"/><path d="M40 168c4-40 32-56 70-56s66 16 70 56Z" fill="#17603c"/><path d="M92 114l18 30 18-30" fill="none" stroke="#f2ecdd" stroke-width="5" stroke-linecap="round"/><ellipse cx="110" cy="72" rx="34" ry="38" fill="#5f3a21"/><path d="M76 58c2-26 16-38 34-38s32 12 34 38c-20-9-48-9-68 0Z" fill="#17110c"/><path d="M74 50c4-24 22-34 42-32l30 8c4 10-2 18-14 18-20-7-40-6-58 6Z" fill="#2ea866"/><path d="M84 34c18-8 38-8 56 2" fill="none" stroke="#f2ecdd" stroke-width="4" stroke-linecap="round"/><g fill="none" stroke="#ffd84d" stroke-width="2.2"><path d="M100 24l6 6-6 6-6-6Z"/><path d="M122 22l6 6-6 6-6-6Z"/></g><path d="M80 80c3 22 15 32 30 32s27-10 30-32c-8 12-52 12-60 0Z" fill="#1a130d"/><ellipse cx="97" cy="70" rx="5.5" ry="6.5" fill="#fff"/><ellipse cx="123" cy="70" rx="5.5" ry="6.5" fill="#fff"/><circle cx="97" cy="71" r="3" fill="#140d08"/><circle cx="123" cy="71" r="3" fill="#140d08"/><path d="M100 92c6 5 14 5 20 0" fill="none" stroke="#e0a37c" stroke-width="3.5" stroke-linecap="round"/></svg></span>
+            <span><span class="name">Bola</span><br><span class="side">Buying USDT</span></span>
+            <span class="seal-tag"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Sealed</span>
           </div>
-          <div class="story-card">
-            <h3>What Zaku holds</h3>
-            <p>
-              The crypto side sits in an on-chain escrow. It moves on mutual
-              confirmation, a timeout refund, or an arbiter ruling.
-            </p>
+          <dl>
+            <div class="row"><dt>Highest</dt><dd class="masked scramble" data-text="₦ •,•••">₦ •,•••</dd></div>
+            <div class="row"><dt>Amount</dt><dd class="masked scramble" data-text="••• USDT">••• USDT</dd></div>
+          </dl>
+        </article>
+      </div>
+      <div class="stage-foot">
+        <span class="pill">Market sees <b>sealed envelopes</b></span>
+        <span class="pill">Traders see <b>the agreed trade</b></span>
+        <span class="pill">Escrow <b>locks the crypto</b></span>
+      </div>
+    </div>
+    </div>
+  </div>
+</header>
+<section class="room tab-panel" id="preview" data-tab-panel="home">
+  <div class="wrap">
+    <div class="room-head" data-reveal>
+      <div>
+        <p class="kicker">The trade</p>
+        <h2>One trade, <span class="hl">start to finish.</span></h2>
+        <p class="lede">It <b>plays itself</b> — tap any step to take over. Then flip to <b>Stranger view</b>.</p>
+      </div>
+      <div class="toggle" role="group" aria-label="Choose perspective">
+        <button type="button" id="pz-viewTrader" aria-pressed="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          Trader</button>
+        <button type="button" id="pz-viewObserver" aria-pressed="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 5.9A9.8 9.8 0 0 1 12 5.5c6.5 0 10 6.5 10 6.5a17.6 17.6 0 0 1-3.2 3.7M6.6 6.9A16.9 16.9 0 0 0 2 12s3.5 6.5 10 6.5c1.5 0 2.9-.3 4.1-.9"/></svg>
+          Stranger</button>
+      </div>
+    </div>
+
+    <div class="sim" id="pz-sim" data-step="0" data-reveal>
+      <div class="sim-top">
+        <span class="t">Trade <b>#042</b> · Amina ⇄ Bola</span>
+        <span class="sim-badges"><span class="auto-state" id="pz-autoState">Auto</span><span class="view-badge" id="pz-viewBadge">Amina &amp; Bola</span></span>
+      </div>
+      <div class="sim-stage">
+        <div class="sim-duel">
+          <article class="offer offer-a">
+            <div class="char-scene" role="img" aria-label="Amina, the seller — an illustrated trader in a gold headwrap holding her sealed envelope">
+              <span class="char-bubble" id="pz-bubbleA" aria-hidden="true">Ready</span>
+              <div class="char-motion" aria-hidden="true">
+              <svg class="char-svg" viewBox="0 0 220 168" focusable="false">
+                <defs>
+                  <linearGradient id="pz-skinA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#96613a"/><stop offset="1" stop-color="#6f4426"/></linearGradient>
+                  <linearGradient id="pz-wrapA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd84d"/><stop offset=".55" stop-color="#f0b90b"/><stop offset="1" stop-color="#c79408"/></linearGradient>
+                  <linearGradient id="pz-topA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0b90b"/><stop offset="1" stop-color="#b98204"/></linearGradient>
+                </defs>
+                <circle cx="110" cy="80" r="63" fill="rgba(240,185,11,.1)"/>
+                <circle cx="110" cy="80" r="63" fill="none" stroke="rgba(240,185,11,.35)" stroke-dasharray="3 7"/>
+                <ellipse cx="110" cy="162" rx="62" ry="7" fill="rgba(0,0,0,.45)"/>
+                <path d="M38 168c4-42 34-58 72-58s68 16 72 58Z" fill="url(#pz-topA)"/>
+                <path d="M90 112h40l-20 30Z" fill="#f2ecdd"/>
+                <path d="M90 112l20 30 20-30" fill="none" stroke="#8a6203" stroke-width="3" stroke-linejoin="round"/>
+                <g fill="none" stroke="#7c4c2a" stroke-width="2.4" opacity=".8">
+                  <path d="M62 132l8 9-8 9-8-9Z"/><path d="M158 132l8 9-8 9-8-9Z"/>
+                  <path d="M78 150l7 8-7 8-7-8Z"/><path d="M142 150l7 8-7 8-7-8Z"/></g>
+                <g fill="#0e8a56"><circle cx="62" cy="141" r="2.6"/><circle cx="158" cy="141" r="2.6"/><circle cx="78" cy="158" r="2.3"/><circle cx="142" cy="158" r="2.3"/></g>
+                <path d="M52 132c14 8 30 12 46 12M168 132c-14 8-30 12-46 12" fill="none" stroke="#f2ecdd" stroke-width="2.6" stroke-dasharray="1 7" stroke-linecap="round" opacity=".8"/>
+                <rect x="99" y="94" width="22" height="26" rx="9" fill="#5f3a21"/>
+                <path d="M94 112c5 9 27 9 32 0" fill="none" stroke="#ffd84d" stroke-width="3" stroke-linecap="round"/>
+                <circle cx="110" cy="121" r="4" fill="#0e8a56" stroke="#ffd84d" stroke-width="2"/>
+                <g class="char-head">
+                  <circle cx="75" cy="76" r="8" fill="url(#pz-skinA)"/><circle cx="145" cy="76" r="8" fill="url(#pz-skinA)"/>
+                  <circle cx="74" cy="91" r="5.5" fill="none" stroke="#ffd84d" stroke-width="3"/>
+                  <circle cx="146" cy="91" r="5.5" fill="none" stroke="#ffd84d" stroke-width="3"/>
+                  <ellipse cx="110" cy="72" rx="35" ry="39" fill="url(#pz-skinA)"/>
+                  <ellipse cx="96" cy="52" rx="17" ry="11" fill="rgba(255,226,180,.16)"/>
+                  <path d="M73 66c-6-36 17-54 37-54s43 18 37 54c-15-15-59-15-74 0Z" fill="url(#pz-wrapA)"/>
+                  <circle cx="141" cy="29" r="14" fill="url(#pz-wrapA)"/>
+                  <path d="M132 20c7-3 14 1 17 8M79 46c19-13 43-13 62 0M84 32c16-10 36-10 52 0" fill="none" stroke="#a97604" stroke-width="3.4" stroke-linecap="round" opacity=".75"/>
+                  <path d="M73 66c15-15 59-15 74 0l-3 8c-20-12-48-12-68 0Z" fill="#c79408"/>
+                  <g fill="#0e8a56"><circle cx="92" cy="34" r="3"/><circle cx="110" cy="28" r="3.4"/><circle cx="128" cy="34" r="3"/><circle cx="101" cy="44" r="2.5"/><circle cx="119" cy="44" r="2.5"/></g>
+                  <g fill="#f2ecdd" opacity=".9"><circle cx="92" cy="34" r="1.2"/><circle cx="110" cy="28" r="1.4"/><circle cx="128" cy="34" r="1.2"/></g>
+                  <path d="M76 70c-3 14-2 26 3 36M144 70c3 14 2 26-3 36" fill="none" stroke="#241408" stroke-width="5" stroke-linecap="round"/>
+                  <g fill="#f0b90b"><circle cx="79" cy="108" r="2.8"/><circle cx="141" cy="108" r="2.8"/></g>
+                  <path d="M89 68l-4-3M131 68l4-3" stroke="#2c1a0e" stroke-width="2.6" stroke-linecap="round"/>
+                  <g class="char-brows" fill="none" stroke="#2c1a0e" stroke-width="3.6" stroke-linecap="round">
+                    <path d="M88 63c5-3 11-3 16 0"/><path d="M116 63c5-3 11-3 16 0"/>
+                  </g>
+                  <g class="char-eye"><ellipse cx="96" cy="73" rx="6" ry="7" fill="#fff"/><ellipse cx="124" cy="73" rx="6" ry="7" fill="#fff"/></g>
+                  <g class="char-pupils"><circle cx="96" cy="74" r="3.3" fill="#1c120a"/><circle cx="124" cy="74" r="3.3" fill="#1c120a"/>
+                    <circle cx="97.2" cy="72.8" r="1.1" fill="#fff"/><circle cx="125.2" cy="72.8" r="1.1" fill="#fff"/></g>
+                  <path d="M110 76c-2 6-3 9 1 11" fill="none" stroke="#54331c" stroke-width="2.6" stroke-linecap="round"/>
+                  <ellipse cx="86" cy="89" rx="7" ry="4.5" fill="#e08a5e" opacity=".45"/>
+                  <ellipse cx="134" cy="89" rx="7" ry="4.5" fill="#e08a5e" opacity=".45"/>
+                  <path class="mouth mouth-smile" d="M99 95c7 6 15 6 22 0" fill="none" stroke="#3d2113" stroke-width="3.6" stroke-linecap="round"/>
+                  <path class="mouth mouth-big" d="M97 93c8 11 18 11 26 0-3 13-23 13-26 0Z" fill="#4a2417"/>
+                  <ellipse class="mouth mouth-wow" cx="110" cy="97" rx="4.6" ry="5.6" fill="#4a2417"/>
+                </g>
+                <g class="prop-env">
+                  <rect x="76" y="124" width="68" height="44" rx="8" fill="#f2ecdd"/>
+                  <rect x="80" y="128" width="60" height="36" rx="6" fill="none" stroke="#0e8a56" stroke-width="2" stroke-dasharray="4 4" opacity=".65"/>
+                  <path d="M78 128l32 22 32-22" fill="none" stroke="#c9b98d" stroke-width="3.4" stroke-linejoin="round"/>
+                  <circle cx="110" cy="147" r="10" fill="#f0b90b"/>
+                  <g fill="none" stroke="#171106" stroke-width="2.2" stroke-linecap="round"><rect x="105" y="146" width="10" height="7.5" rx="1.8"/><path d="M107 146v-2a3 3 0 0 1 6 0v2"/></g>
+                  <g class="seal-stamp"><circle cx="133" cy="132" r="11" fill="none" stroke="#63e6a4" stroke-width="2.6"/><path d="m127.5 132 4 4 7-8" fill="none" stroke="#63e6a4" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+                </g>
+                <circle cx="74" cy="148" r="9" fill="url(#pz-skinA)"/><circle cx="146" cy="148" r="9" fill="url(#pz-skinA)"/>
+                <g class="badge-lock"><circle cx="176" cy="42" r="17" fill="#0b0e11" stroke="#f0b90b" stroke-width="2.4"/>
+                  <g fill="none" stroke="#ffd84d" stroke-width="2.6" stroke-linecap="round"><rect x="168" y="42" width="16" height="12" rx="3"/><path d="M171.5 42v-3a4.5 4.5 0 0 1 9 0v3"/></g></g>
+                <g class="badge-token"><circle cx="44" cy="46" r="16" fill="#63e6a4"/><circle cx="44" cy="46" r="16" fill="none" stroke="#b8f4d2" stroke-width="2.4"/>
+                  <text x="44" y="53" text-anchor="middle" font-family="Archivo,sans-serif" font-weight="900" font-size="17" fill="#06240f">₮</text></g>
+                <g class="sparkles" fill="#ffd84d">
+                  <path d="M46 62l2.6 7 7 2.6-7 2.6L46 81l-2.6-6.8-7-2.6 7-2.6Z"/>
+                  <path d="M176 84l2 5.4 5.4 2-5.4 2-2 5.4-2-5.4-5.4-2 5.4-2Z"/>
+                  <path d="M160 18l1.7 4.6 4.6 1.7-4.6 1.7L160 30.6l-1.7-4.6-4.6-1.7 4.6-1.7Z"/>
+                </g>
+                <g class="confetti"><circle cx="52" cy="26" r="3.4" fill="#63e6a4"/><rect x="166" y="58" width="6" height="6" rx="1.5" fill="#ffd84d" transform="rotate(24 169 61)"/><circle cx="34" cy="96" r="3" fill="#f2ecdd"/><rect x="184" y="108" width="5.5" height="5.5" rx="1.4" fill="#63e6a4" transform="rotate(-18 187 111)"/></g>
+              </svg>
+              </div>
+              <div class="char-veil" aria-hidden="true"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Sealed</span></div>
+            </div>
+            <div class="who">
+              <span><span class="name">Amina</span><br><span class="side">Selling · 0x7a…9f</span></span>
+              <span class="seal-tag" data-sealtag>Sealed</span>
+            </div>
+            <dl>
+              <div class="row"><dt>Lowest</dt><dd class="masked" data-term="rate-a">₦ •,•••</dd></div>
+              <div class="row"><dt>Amount</dt><dd class="masked" data-term="amt">••• USDT</dd></div>
+            </dl>
+          </article>
+          <div class="core" aria-hidden="true">
+            <span class="ring"></span><span class="ring ring2"></span><span class="ring ring3"></span>
+            <span class="orb" id="pz-coreOrb">
+              <svg class="zaku-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0v5.5a8.7 6.5 0 0 1-17.3 0 8.7 6.5 0 0 1-17.4 0 8.7 6.5 0 0 1-17.3 0Z" fill="#171106"/><path d="M13 33v18M51 33v18" stroke="#171106" stroke-width="4" stroke-linecap="round"/><path class="mark-knot" d="M32 34 45 47 32 60 19 47Z" fill="#0a5c3a"/><path d="M32 40.5 38.5 47 32 53.5 25.5 47Z" fill="#f5f2e9"/><circle cx="32" cy="45.8" r="2.3" fill="#171106"/><path d="M32 47.4v3.4" stroke="#171106" stroke-width="2.6" stroke-linecap="round"/></svg>
+            </span>
+            <span class="core-label" id="pz-coreLabel">Waiting</span>
+          </div>
+          <article class="offer offer-b">
+            <div class="char-scene" role="img" aria-label="Bola, the buyer — an illustrated trader in a fila cap checking the escrow receipt on his phone">
+              <span class="char-bubble" id="pz-bubbleB" aria-hidden="true">Buying</span>
+              <div class="char-motion" aria-hidden="true">
+              <svg class="char-svg" viewBox="0 0 220 168" focusable="false">
+                <defs>
+                  <linearGradient id="pz-skinB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c4e2e"/><stop offset="1" stop-color="#52301b"/></linearGradient>
+                  <linearGradient id="pz-capB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#63e6a4"/><stop offset=".55" stop-color="#2ea866"/><stop offset="1" stop-color="#17603c"/></linearGradient>
+                  <linearGradient id="pz-topB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d7a4c"/><stop offset="1" stop-color="#0f4630"/></linearGradient>
+                </defs>
+                <circle cx="110" cy="80" r="63" fill="rgba(99,230,164,.09)"/>
+                <circle cx="110" cy="80" r="63" fill="none" stroke="rgba(99,230,164,.32)" stroke-dasharray="3 7"/>
+                <ellipse cx="110" cy="162" rx="62" ry="7" fill="rgba(0,0,0,.45)"/>
+                <path d="M38 168c4-42 34-58 72-58s68 16 72 58Z" fill="url(#pz-topB)"/>
+                <path d="M90 112l20 34 20-34" fill="none" stroke="#f2ecdd" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M97 112l13 22 13-22" fill="none" stroke="#63e6a4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                <g fill="none" stroke="#f0b90b" stroke-width="2.3" opacity=".9">
+                  <path d="M62 134l8 9-8 9-8-9Z"/><path d="M158 134l8 9-8 9-8-9Z"/></g>
+                <g fill="#f2ecdd"><circle cx="62" cy="143" r="2.4"/><circle cx="158" cy="143" r="2.4"/></g>
+                <path d="M84 118c8 16 44 16 52 0" fill="none" stroke="rgba(242,236,221,.55)" stroke-width="2.4" stroke-dasharray="1 7" stroke-linecap="round"/>
+                <rect x="140" y="138" width="24" height="17" rx="3.5" fill="none" stroke="rgba(242,236,221,.75)" stroke-width="2.6"/>
+                <rect x="99" y="94" width="22" height="26" rx="9" fill="#422712"/>
+                <g class="char-head">
+                  <circle cx="75" cy="76" r="8" fill="url(#pz-skinB)"/><circle cx="145" cy="76" r="8" fill="url(#pz-skinB)"/>
+                  <ellipse cx="110" cy="72" rx="35" ry="39" fill="url(#pz-skinB)"/>
+                  <ellipse cx="96" cy="52" rx="17" ry="11" fill="rgba(255,226,180,.13)"/>
+                  <path d="M75 62c1-24 15-36 35-36s34 12 35 36c-21-10-49-10-70 0Z" fill="#17110c"/>
+                  <path d="M72 52c3-27 23-40 46-38l30 8c5 11-2 20-15 20-21-8-42-6-61 10Z" fill="url(#pz-capB)"/>
+                  <path d="M84 33c19-9 41-9 61 2M80 45c20-10 43-10 64 1" fill="none" stroke="#f2ecdd" stroke-width="3.6" stroke-linecap="round" opacity=".9"/>
+                  <g fill="none" stroke="#ffd84d" stroke-width="2.2">
+                    <path d="M98 24l6 6-6 6-6-6Z"/><path d="M122 22l6 6-6 6-6-6Z"/><path d="M110 34l5 5-5 5-5-5Z"/></g>
+                  <path d="M79 82c3 24 16 34 31 34s28-10 31-34c-9 13-53 13-62 0Z" fill="#1a130d"/>
+                  <g class="char-brows" fill="none" stroke="#140d08" stroke-width="4.4" stroke-linecap="round">
+                    <path d="M87 62c6-3 12-3 18 0"/><path d="M115 62c6-3 12-3 18 0"/>
+                  </g>
+                  <g class="char-eye"><ellipse cx="96" cy="72" rx="6" ry="7" fill="#fff"/><ellipse cx="124" cy="72" rx="6" ry="7" fill="#fff"/></g>
+                  <g class="char-pupils"><circle cx="96" cy="73" r="3.3" fill="#140d08"/><circle cx="124" cy="73" r="3.3" fill="#140d08"/>
+                    <circle cx="97.2" cy="71.8" r="1.1" fill="#fff"/><circle cx="125.2" cy="71.8" r="1.1" fill="#fff"/></g>
+                  <path d="M110 75c-2 6-3 9 1 11" fill="none" stroke="#3c2413" stroke-width="2.6" stroke-linecap="round"/>
+                  <ellipse cx="86" cy="88" rx="7" ry="4.5" fill="#c97a4e" opacity=".4"/>
+                  <ellipse cx="134" cy="88" rx="7" ry="4.5" fill="#c97a4e" opacity=".4"/>
+                  <path class="mouth mouth-smile" d="M100 94c6.5 5.5 13.5 5.5 20 0" fill="none" stroke="#e0a37c" stroke-width="3.6" stroke-linecap="round"/>
+                  <path class="mouth mouth-big" d="M98 92c7.5 10.5 16.5 10.5 24 0-2.8 12.5-21.2 12.5-24 0Z" fill="#f2ecdd"/>
+                  <ellipse class="mouth mouth-wow" cx="110" cy="96" rx="4.4" ry="5.4" fill="#2c1a0e"/>
+                </g>
+                <g class="prop-phone">
+                  <rect x="91" y="118" width="38" height="52" rx="8" fill="#0b0e11" stroke="rgba(245,242,233,.35)" stroke-width="2"/>
+                  <rect x="95.5" y="124" width="29" height="36" rx="4" fill="#123526"/>
+                  <text x="110" y="136" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="600" font-size="9.5" fill="#b8f4d2">₦774k</text>
+                  <path d="M100 142h20" stroke="rgba(184,244,210,.5)" stroke-width="2.4" stroke-linecap="round"/>
+                  <path class="phone-check" d="m101 150 6 6 12-13" fill="none" stroke="#63e6a4" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="110" cy="165" r="2.2" fill="rgba(245,242,233,.5)"/>
+                  <g class="seal-stamp"><circle cx="126" cy="124" r="10" fill="#0b0e11" stroke="#63e6a4" stroke-width="2.4"/><path d="m121.5 124 3.6 3.6 6.4-7.2" fill="none" stroke="#63e6a4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+                </g>
+                <circle cx="88" cy="150" r="9" fill="url(#pz-skinB)"/><circle cx="132" cy="150" r="9" fill="url(#pz-skinB)"/>
+                <g fill="#f0b90b"><circle cx="80" cy="142" r="2.4"/><circle cx="76" cy="148" r="2.4"/><circle cx="80" cy="154" r="2.4"/></g>
+                <g class="badge-token"><circle cx="176" cy="44" r="16" fill="#63e6a4"/><circle cx="176" cy="44" r="16" fill="none" stroke="#b8f4d2" stroke-width="2.4"/>
+                  <text x="176" y="51" text-anchor="middle" font-family="Archivo,sans-serif" font-weight="900" font-size="17" fill="#06240f">₮</text></g>
+                <g class="sparkles" fill="#63e6a4">
+                  <path d="M44 64l2.6 7 7 2.6-7 2.6L44 83l-2.6-6.8-7-2.6 7-2.6Z"/>
+                  <path d="M178 88l2 5.4 5.4 2-5.4 2-2 5.4-2-5.4-5.4-2 5.4-2Z"/>
+                  <path d="M58 18l1.7 4.6 4.6 1.7-4.6 1.7L58 30.6l-1.7-4.6-4.6-1.7 4.6-1.7Z"/>
+                </g>
+                <g class="confetti"><circle cx="168" cy="24" r="3.4" fill="#ffd84d"/><rect x="46" y="42" width="6" height="6" rx="1.5" fill="#63e6a4" transform="rotate(24 49 45)"/><circle cx="186" cy="104" r="3" fill="#f2ecdd"/><rect x="30" y="108" width="5.5" height="5.5" rx="1.4" fill="#ffd84d" transform="rotate(-18 33 111)"/></g>
+              </svg>
+              </div>
+              <div class="char-veil" aria-hidden="true"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Sealed</span></div>
+            </div>
+            <div class="who">
+              <span><span class="name">Bola</span><br><span class="side">Buying · 0x3c…e1</span></span>
+              <span class="seal-tag" data-sealtag>Sealed</span>
+            </div>
+            <dl>
+              <div class="row"><dt>Highest</dt><dd class="masked" data-term="rate-b">₦ •,•••</dd></div>
+              <div class="row"><dt>Amount</dt><dd class="masked" data-term="amt">••• USDT</dd></div>
+            </dl>
+          </article>
+          <div class="match-flash" aria-hidden="true">MATCH</div>
+        </div>
+        <div class="caption" aria-live="polite">
+          <span class="cap-step" id="pz-capStep">Ready</span>
+          <p id="pz-capText">Two sealed envelopes. <b>Watch — it plays itself.</b></p>
+        </div>
+      </div>
+      <div class="reveal" aria-live="polite">
+        <span class="r-label" id="pz-revealLabel">Agreed</span>
+        <div class="r-terms">
+          <span class="term"><small>Rate</small><strong class="masked" id="pz-termRate">₦ •,•••</strong></span>
+          <span class="term"><small>Amount</small><strong class="masked" id="pz-termAmt">••• USDT</strong></span>
+          <span class="term"><small>Total</small><strong class="masked" id="pz-termTotal">₦ •••,•••</strong></span>
+        </div>
+        <span class="r-status" id="pz-revealStatus">Status<br><b>Waiting</b></span>
+      </div>
+      <div class="controls">
+        <div class="controls-row">
+          <button type="button" class="play-btn" id="pz-playBtn">
+            <svg id="pz-playIcon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4c0 .9 1 1.5 1.8 1L20 13a1.2 1.2 0 0 0 0-2L8.8 3.8C8 3.3 7 3.9 7 4.8Z"/></svg>
+            <span id="pz-playLabel">Play</span>
+          </button>
+          <div class="step-btns" id="pz-stepBtns" role="group" aria-label="Jump to a step">
+            <button type="button" data-goto="1">1 Seal</button>
+            <button type="button" data-goto="2">2 Match</button>
+            <button type="button" data-goto="3">3 Reveal</button>
+            <button type="button" data-goto="4">4 Escrow</button>
+            <button type="button" data-goto="5">5 Release</button>
           </div>
         </div>
-      </section>
-
-      <div class="statusbar" aria-label="deployment status">
-        <span class="status-item"><b>network</b> BSC testnet · 97</span>
-        <span class="status-item"><b>pool</b> <span id="statusPool">—</span></span>
-        <span class="status-item"><b>arbiter</b> <span id="statusArbiter">—</span></span>
-        <span class="status-item"><b>settle window</b> <span id="statusWindow">—</span></span>
-        <span class="status-item"><b>lock bond</b> <span id="statusBond">—</span></span>
+        <div class="track" aria-hidden="true"><i id="pz-trackFill"></i></div>
       </div>
+    </div>
 
-      <div id="deployBanner" class="deploy-banner" hidden>
-        <strong>DEPLOYMENT PENDING</strong>
-        the pool contract is not live yet — drip test tBNB to
-        <code id="deployAddr"></code> then run
-        <code>forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast</code>
-      </div>
+  </div>
+</section>
+<section class="home-organized tab-panel" data-tab-panel="home" aria-label="Trust and launch">
+  <div class="trust-row" aria-label="Why traders trust Zaku">
+    <span>🔒 Sealed rate + amount</span><span>🤝 Match unseen</span><span>🏦 Escrow till both confirm</span><span>🇳🇬 Built for Nigeria</span>
+  </div>
+  <div class="home-cta">
+    <div><h3>Ready when you are.</h3><p>Testnet demo — no real funds, no pressure.</p></div>
+    <a class="btn btn-accent btn-large" href="#trade-room" data-tab-link="trade">Launch trade room →</a>
+  </div>
+</section>
+</div>
+<div class="pz" data-view="trader">
+<section class="cream tab-panel" id="story" data-tab-panel="privacy">
+  <div class="wrap">
+    <div class="p2p-head" data-reveal>
+      <p class="kicker">Why sealed</p>
+      <h2>Public P2P shows <span class="hl">your hand.</span></h2>
 
-      <main class="grid">
-        <!-- 1. COMPOSER -->
-        <section class="panel" id="composerPanel">
-          <h2><span class="step">1</span> SEAL A QUOTE</h2>
-          <p class="hint">your wallet encrypts these in the browser — the chain only ever receives ciphertext handles</p>
+    </div>
 
-          <div class="side-toggle" role="radiogroup" aria-label="side">
-            <button id="sideBuy" class="side-btn side-buy active" role="radio" aria-checked="true">
-              BUY USDT
-            </button>
-            <button id="sideSell" class="side-btn side-sell" role="radio" aria-checked="false">
-              SELL USDT
-            </button>
-          </div>
+    <div class="p2p-grid">
+      <article class="p2p-panel p2p-public" data-reveal aria-label="Public P2P: Amina's rate and amount are visible to everyone">
+        <div class="p2p-label">
+          <span class="p2p-tag tag-public">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            Public P2P</span>
+          <span class="p2p-state state-public">Public</span>
+        </div>
+        <div class="watch-row"><span class="eye-chip" aria-hidden="true"><svg viewBox="0 0 32 20"><path d="M2 10s4.5-7 14-7 14 7 14 7-4.5 7-14 7S2 10 2 10Z" fill="#fffdf4" stroke="#17150e" stroke-width="2"/><g class="pupil"><circle cx="16" cy="10" r="4" fill="#17150e"/><circle cx="17.4" cy="8.6" r="1.3" fill="#fff"/></g></svg></span><span class="eye-chip" aria-hidden="true"><svg viewBox="0 0 32 20"><path d="M2 10s4.5-7 14-7 14 7 14 7-4.5 7-14 7S2 10 2 10Z" fill="#fffdf4" stroke="#17150e" stroke-width="2"/><g class="pupil"><circle cx="16" cy="10" r="4" fill="#17150e"/><circle cx="17.4" cy="8.6" r="1.3" fill="#fff"/></g></svg></span><span class="eye-chip" aria-hidden="true"><svg viewBox="0 0 32 20"><path d="M2 10s4.5-7 14-7 14 7 14 7-4.5 7-14 7S2 10 2 10Z" fill="#fffdf4" stroke="#17150e" stroke-width="2"/><g class="pupil"><circle cx="16" cy="10" r="4" fill="#17150e"/><circle cx="17.4" cy="8.6" r="1.3" fill="#fff"/></g></svg></span><span>Watching</span></div>
 
-          <label class="field">
-            <span>YOUR RATE — NGN per USDT</span>
-            <input id="rateInput" type="text" inputmode="decimal" placeholder="1612.40" autocomplete="off" />
-          </label>
+        <div class="p2p-row">
+          <span class="p2p-av av-amina" aria-hidden="true">A</span>
+          <span class="p2p-who"><b>Amina</b><small>Selling</small><span class="react-stack" aria-hidden="true"><span class="react r1">Dem don see my price!</span><span class="react r2">Again?!</span><span class="react r3">Na so e be.</span></span></span>
+          <span class="p2p-terms"><b>₦1,540</b><small>· 500 USDT</small></span>
+        </div>
 
-          <label class="field">
-            <span>SIZE — USDT</span>
-            <input id="sizeInput" type="text" inputmode="decimal" placeholder="100" autocomplete="off" />
-          </label>
-          <p class="fineprint size-limit" id="sizeLimitHint">
-            demo shield is 1,000 USDC — fills up to 1,000 lock properly; a larger fill pulls a short receipt
-          </p>
-          <p class="fineprint warn size-limit" id="sizeLimitWarn" hidden>
-            above the 1,000 USDC demo shield — the lock step can only shield 1,000, so a fill this size will not lock properly in the demo
-          </p>
+        <div class="p2p-row p2p-rival">
+          <span class="p2p-av av-rival" aria-hidden="true">R</span>
+          <span class="p2p-who"><b>A rival</b><small class="rival-note">₦15 cheaper</small></span>
+          <span class="p2p-terms rival-terms"><b>₦1,525</b><small></small><span class="drop-badge" aria-hidden="true">−₦15</span></span>
+        </div>
 
-          <label class="field">
-            <span>NAMED COUNTERPARTY — OPTIONAL (PUBLIC)</span>
-            <input
-              id="counterpartyInput"
-              type="text"
-              spellcheck="false"
-              placeholder="0x… wallet (blank = open to anyone)"
-              autocomplete="off"
-            />
-          </label>
-          <p class="fineprint size-limit" id="counterpartyHint">
-            name one wallet and only that wallet can match this quote — the name is public; blank keeps it open (anyone can pair it, both makers still consent before anything decrypts)
-          </p>
+        <div class="undercut-chips" aria-hidden="true">
+          <span class="uc-chip uc2">Another rival <b>₦1,510</b> <i>−₦15</i></span>
+          <span class="uc-chip uc3">And another <b>₦1,495</b> <i></i></span>
+        </div>
 
-          <label class="field">
-            <span>SEAL LIVES FOR</span>
-            <select id="ttlSelect">
-              <option value="600">10 minutes</option>
-              <option value="3600" selected>1 hour</option>
-              <option value="86400">24 hours</option>
-            </select>
-          </label>
+        <p class="p2p-sentence">Undercut sharp-sharp — ₦45 gone.</p>
+      </article>
 
-          <button id="sealBtn" class="btn btn-accent btn-block" disabled>SEAL QUOTE</button>
-          <p class="fineprint">terms are FHE-encrypted inputs — not even the operator can read them</p>
+      <article class="p2p-panel p2p-zaku" data-reveal aria-label="With Zaku: Amina's offer is sealed and her terms are hidden">
+        <div class="p2p-label">
+          <span class="p2p-tag tag-zaku">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            With Zaku</span>
+          <span class="p2p-state state-zaku">Sealed</span>
+        </div>
+
+        <span class="orbit-dot od1" aria-hidden="true"></span><span class="orbit-dot od2" aria-hidden="true"></span><span class="orbit-dot od3" aria-hidden="true"></span>
+        <div class="p2p-envelope" aria-hidden="true">
+          <svg viewBox="0 0 220 140" focusable="false">
+            <rect x="18" y="16" width="184" height="108" rx="14" fill="#f2ecdd"/>
+            <rect x="27" y="25" width="166" height="90" rx="10" fill="none" stroke="#0e8a56" stroke-width="2.4" stroke-dasharray="5 6" opacity=".55"/>
+            <path d="M22 22l88 62 88-62" fill="none" stroke="#c9b98d" stroke-width="5" stroke-linejoin="round"/>
+            <path d="M24 118l66-44M196 118l-66-44" fill="none" stroke="#ddd0ab" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="110" cy="82" r="21" fill="#f0b90b"/>
+            <circle cx="110" cy="82" r="21" fill="none" stroke="#ffd84d" stroke-width="3"/>
+            <g fill="none" stroke="#171106" stroke-width="3" stroke-linecap="round">
+              <rect x="101" y="81" width="18" height="13" rx="3"/><path d="M104.5 81v-3.5a5.5 5.5 0 0 1 11 0V81"/>
+            </g>
+          </svg>
+        </div>
+
+        <div class="p2p-sealed-terms">
+          <span><small>Amina's rate</small><b>₦ •,•••</b></span>
+          <span><small>Her amount</small><b>••• USDT</b></span>
+        </div>
+
+        <p class="p2p-sentence">Unseen = safe.</p>
+      </article>
+    </div>
+
+  </div>
+</section>
+</div>
+<section class="privacy-observer tab-panel" data-tab-panel="privacy">
+          <div class="section-head"><p class="eyebrow">What strangers see · live test</p><h2>Strangers see nothing.</h2><p>Don’t take our word for it — <b>try to open a sealed trade yourself</b>, like an attacker or a judge would. The contract should refuse.</p></div>
+          <section class="panel panel-observer" id="observerPanel">
+              <h2><span class="step step-warn">!</span> Try public decrypt</h2>
+              <p class="panel-hint"><b>Public decrypt</b> means asking the network: “show everybody this secret.” For Zaku’s agreed rate, the answer must be <b>no</b> — only the two traders hold the key.</p>
+              <ol class="observer-steps">
+                <li><b>1 · Make a match</b><span>Connect, seal two offers in the Trade room, and check them privately.</span></li>
+                <li><b>2 · Pick the sealed result</b><span>Zaku picks the latest match’s agreed rate — still locked as <i>ciphertext</i> (scrambled data).</span></li>
+                <li><b>3 · Try to open it</b><span>Press the button. A refusal is the pass mark: strangers stay locked out.</span></li>
+              </ol>
+              <p class="observer-state" id="observerState" role="status">Not ready yet — connect a wallet, then seal + match two offers in the Trade room first.</p>
+              <div class="observer-grid">
+                <div><p class="observer-col-label">What the public chain shows</p><div class="observer-data" id="observerData"><div class="observer-empty">Nothing to attack yet. Seal an offer in the Trade room, match it, then come back here.</div></div></div>
+                <div class="observer-attack"><p class="observer-col-label">Your attack attempt</p><button id="observerBtn" class="btn btn-danger" disabled>Try to open it</button><pre id="observerResult" class="observer-result" aria-live="polite">No attempt yet. When you press the button, the real result shows here — pass or fail, nothing is faked.</pre></div>
+              </div>
+          </section>
+        </section>
         </section>
 
-        <!-- 2. MATCH -->
-        <section class="panel" id="matchPanel">
-          <h2><span class="step">2</span> RUN MATCH</h2>
-          <p class="hint">anyone can run it — the verdict stays sealed until both makers open the match</p>
-          <div class="match-row">
-            <label class="field">
-              <span>QUOTE A</span>
-              <input id="matchA" type="number" min="0" placeholder="0" />
-            </label>
-            <span class="match-x">×</span>
-            <label class="field">
-              <span>QUOTE B</span>
-              <input id="matchB" type="number" min="0" placeholder="1" />
-            </label>
-          </div>
-          <button id="matchBtn" class="btn btn-block" disabled>MATCH ON CIPHERTEXT</button>
-          <p class="fineprint">overlap check runs fully homomorphic — sides, prices, sizes never decrypt</p>
-        </section>
 
-        <!-- 3. SEALED QUOTES -->
-        <section class="panel panel-wide" id="quotesPanel">
-          <h2><span class="step">3</span> SEALED QUOTES</h2>
-          <p class="hint">handles, not numbers — pick two quotes to match, or tick up to 6 for one batch transaction</p>
-          <div class="table-wrap">
-            <table id="quoteTable">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>MAKER</th>
-                  <th>TARGET</th>
-                  <th>EXPIRES</th>
-                  <th>SIDE / PRICE / SIZE (CIPHERTEXT)</th>
-                  <th>STATE</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="quoteList">
-                <tr class="empty-row">
-                  <td colspan="7">no quotes yet — seal one</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="batch-row">
-            <p class="fineprint" id="batchHint">2–6 quotes → every eligible pair becomes a sealed match in ONE tx</p>
-            <button id="batchBtn" class="btn btn-accent" disabled>CROSS BATCH</button>
-          </div>
+<section class="dig-deeper tab-panel" id="proof" data-tab-panel="proof">
+          <div class="section-head"><p class="eyebrow">Proof</p><h2>Built in the open.</h2><p>Plain meaning first, tech name beside it — so anybody can check us, no crypto degree needed.</p></div>
+          <div class="proof-group"><h3>What Zaku proves</h3>
+          <div class="proof-cards">
+            <article><b>Your numbers stay scrambled</b><span>Rate, side and amount travel as <i>FHE ciphertext</i> — locked data the contract can still check.</span></article>
+            <article><b>Checked, not opened</b><span>Matching happens <i>on ciphertext</i>: the contract answers “match / no match” without reading your price.</span></article>
+            <article><b>Only traders see the deal</b><span>The agreed rate (<i>fill</i>) is revealed to the two makers only, after both agree to open.</span></article>
+            <article><b>Strangers get refused</b><span><i>Public decrypt</i> is denied — try it yourself on the Privacy tab.</span></article>
+            <article><b>Money locked till both confirm</b><span>An <i>escrow contract</i> holds the crypto; a <i>receipt check</i> proves the lock covers the trade before naira moves.</span></article>
+            <article><b>Real chain, test money</b><span>Live on <i>BSC testnet</i> (BNB Chain’s test network) — real contracts, no real funds yet.</span></article>
+          </div></div>
+          <div class="proof-group"><h3>How we test it</h3>
+          <div class="proof-cards">
+            <article><b>Attack tests stay fixed</b><span><i>Audit regressions</i>: every past security finding becomes a test, so the same hole can’t quietly return.</span></article>
+            <article><b>We list what can go wrong</b><span>The <i>threat model</i> names attackers, leaks and trust points — in public, before you trust us.</span></article>
+            <article><b>Assistant can’t change your deal</b><span>A signed <i>EIP-712 mandate</i> lets an agent relay your sealed offer — relay only, terms locked.</span></article>
+          </div></div>
+          <div class="proof-group"><h3>For serious desks</h3>
+          <details class="help"><summary>Desk tools</summary><p>Trade with one named counterparty only · check up to 6 sealed offers at once (<i>batch crossing</i>) · assistant relay · a dispute resolver if naira leg wahala happens.</p></details></div>
+          <div class="proof-group"><h3>Honest limits</h3>
+          <details class="help"><summary>What still shows — and what’s next</summary><p>Wallet addresses and timing are public. The naira bank leg is confirmed by people, not the contract. Disputes today rest on one trusted resolver; the roadmap moves that key to a <i>multisig</i> (several people must agree, no single person decides). This demo runs on testnet — no real funds, no mainnet claim yet.</p></details></div>
+          <div class="proof-group"><h3>Check it yourself</h3>
+          <p class="proof-links"><a href="https://github.com/RaphaelC4/zaku" target="_blank" rel="noreferrer">GitHub — code + tests ↗</a><a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">Threat model ↗</a><a href="https://docs.zama.org" target="_blank" rel="noreferrer">Zama FHE docs ↗</a></p></div>
         </section>
+        <section class="trade-room tab-panel" id="trade-room" data-tab-panel="trade">
+          <div class="trade-head">
+            <div><p class="eyebrow">Trade room</p><h2>Your private desk.</h2><p class="trade-lede">Offer → Match → Escrow. One step at a time.</p></div>
+            <span class="room-badge">Testnet · no real funds</span>
+          </div>
 
-        <!-- 4. TAPE + ESCROW -->
-        <section class="panel panel-wide" id="tapePanel">
-          <h2><span class="step">4</span> TAPE &amp; ESCROW</h2>
-          <p class="hint">
-            both makers open the match → the fill decrypts for the pair only →
-            the seller locks it in escrow → release, refund or an arbiter ruling ·
-            both sides become public at settlement
-          </p>
-          <div id="tapeList" class="tape">
-            <div class="tape-empty">no matches yet — pick two quotes in step 3</div>
+          <div class="statusbar" aria-label="Deployment status">
+            <span class="status-item"><b>Network</b> BSC 97</span>
+            <span class="status-item"><b>Pool</b> <span id="statusPool">—</span></span>
+            <span class="status-item"><b>Resolver</b> <span id="statusArbiter">—</span></span>
+            <span class="status-item"><b>Window</b> <span id="statusWindow">—</span></span>
+            <span class="status-item"><b>Bond</b> <span id="statusBond">—</span></span>
           </div>
-        </section>
 
-        <!-- 5. AGENT RELAY (signed mandate) -->
-        <section class="panel" id="agentPanel">
-          <h2><span class="step">5</span> AGENT RELAY</h2>
-          <p class="hint">hand an agent the right to relay a sealed quote — never the right to invent one</p>
-          <div class="field">
-            <span>AGENT ADDRESS (relays this mandate)</span>
-            <div class="agent-row">
-              <input id="agentInput" type="text" spellcheck="false" aria-label="Agent address" placeholder="0x… agent wallet (or your own, to relay yourself)" />
-              <button id="agentMineBtn" class="btn btn-ghost" disabled>USE MY ADDRESS</button>
-            </div>
+          <div id="deployBanner" class="deploy-banner" hidden>
+            <strong>Deployment pending</strong>
+            The pool contract is not live yet — drip test tBNB to <code id="deployAddr"></code>, then run
+            <code>forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast</code>
           </div>
-          <div class="agent-row">
-            <button id="mandateBtn" class="btn btn-accent" disabled>SIGN MANDATE (maker)</button>
-            <button id="relayBtn" class="btn" disabled>RELAY QUOTE (agent)</button>
-          </div>
-          <p class="fineprint" id="agentState">the maker signs EIP-712 over the exact handles + named counterparty — one mandate, one quote; the agent can relay it, never change it</p>
-        </section>
 
-        <!-- OBSERVER -->
-        <section class="panel panel-observer" id="observerPanel">
-          <h2><span class="step step-warn">!</span> OBSERVER VIEW — what everyone else sees</h2>
-          <p class="hint">same chain, same data, zero prices — try to break it:</p>
-          <div class="observer-grid">
-            <div class="observer-data" id="observerData">
-              <div class="observer-empty">connect + seal a quote to see the public surface</div>
-            </div>
-            <div class="observer-attack">
-              <button id="observerBtn" class="btn btn-danger" disabled>ATTEMPT PUBLIC DECRYPT</button>
-              <pre id="observerResult" class="observer-result">// no attempt yet</pre>
-            </div>
+          <nav class="trade-subnav" aria-label="Trade room sections">
+            <button type="button" data-scroll-target="composerPanel">Offer</button>
+            <button type="button" data-scroll-target="matchPanel">Match</button>
+            <button type="button" data-scroll-target="quotesPanel">Sealed offers</button>
+            <button type="button" data-scroll-target="tapePanel">Escrow</button>
+            <button type="button" data-scroll-target="agentPanel">Assistant</button><button type="button" data-scroll-target="activityPanel">Activity</button>
+          </nav>
+
+          <div class="grid">
+            <section class="panel" id="composerPanel">
+              <h2><span class="step">1</span> Seal offer</h2><p class="panel-hint">Hide your rate and amount.</p>
+              <div class="side-toggle" role="radiogroup" aria-label="Trade side">
+                <button id="sideBuy" class="side-btn side-buy active" role="radio" aria-checked="true">Buy USDT</button>
+                <button id="sideSell" class="side-btn side-sell" role="radio" aria-checked="false">Sell USDT</button>
+              </div>
+              <label class="field"><span>Rate ₦/USDT</span><input id="rateInput" type="text" inputmode="decimal" placeholder="1612.40" autocomplete="off" /></label>
+              <label class="field"><span>Amount USDT</span><input id="sizeInput" type="text" inputmode="decimal" placeholder="100" autocomplete="off" /></label>
+              <p class="fineprint size-limit" id="sizeLimitHint">Demo shield limit: 1,000.</p>
+              <p class="fineprint warn size-limit" id="sizeLimitWarn" hidden>⚠ Above the demo shield limit.</p>
+              <label class="field"><span>Only wallet (opt.)</span><input id="counterpartyInput" type="text" spellcheck="false" placeholder="0x… (blank = anyone)" autocomplete="off" /></label>
+              <p class="fineprint size-limit" id="counterpartyHint">Heads up: a named wallet is public.</p>
+              <label class="field"><span>Expires</span><select id="ttlSelect"><option value="600">10m</option><option value="3600" selected>1h</option><option value="86400">24h</option></select></label>
+              <button id="sealBtn" class="btn btn-accent btn-block" disabled>Seal offer</button>
+
+            </section>
+
+            <section class="panel" id="matchPanel">
+              <h2><span class="step">2</span> Match</h2><p class="panel-hint">Check two offers — no opening.</p>
+              <div class="match-row">
+                <label class="field"><span>Offer A</span><input id="matchA" type="number" min="0" placeholder="0" /></label>
+                <span class="match-x">×</span>
+                <label class="field"><span>Offer B</span><input id="matchB" type="number" min="0" placeholder="1" /></label>
+              </div>
+              <button id="matchBtn" class="btn btn-block" disabled>Check privately</button>
+
+            </section>
+
+            <section class="panel panel-wide" id="quotesPanel">
+              <h2><span class="step">3</span> Sealed offers</h2><p class="panel-hint">Live offers. Terms stay sealed.</p>
+
+              <div class="table-wrap"><table id="quoteTable"><thead><tr><th>ID</th><th>Trader</th><th>For</th><th>Expires</th><th>Terms</th><th>State</th><th></th></tr></thead><tbody id="quoteList"><tr class="empty-row"><td colspan="7">None yet.</td></tr></tbody></table></div>
+              <div class="batch-row"><p class="fineprint" id="batchHint">Pick 2–6 offers to check together.</p><button id="batchBtn" class="btn btn-accent" disabled>Batch check</button></div>
+            </section>
+
+            <section class="panel panel-wide" id="tapePanel">
+              <h2><span class="step">4</span> Escrow</h2><p class="panel-hint">Locked till both sides confirm.</p>
+              <div id="tapeList" class="tape"><div class="tape-empty">No matches yet.</div></div>
+            </section>
+
+            <section class="panel" id="agentPanel">
+              <h2><span class="step">5</span> Assistant</h2><p class="panel-hint">Let an assistant relay — never change terms.</p>
+              <div class="field"><span>Assistant wallet</span><div class="agent-row"><input id="agentInput" type="text" spellcheck="false" aria-label="Assistant wallet address" placeholder="0x…" /><button id="agentMineBtn" class="btn btn-ghost" disabled>Mine</button></div></div>
+              <div class="agent-row"><button id="mandateBtn" class="btn btn-accent" disabled>Sign</button><button id="relayBtn" class="btn" disabled>Relay</button></div>
+              <p class="fineprint" id="agentState">Relay only — terms cannot change.</p>
+            </section>
+
           </div>
+
+          <footer class="log-wrap" id="activityPanel"><div class="log-label">Activity <small>Everything that happens, in plain sight.</small></div><pre id="log" class="log">&gt; Connect to start</pre></footer>
         </section>
       </main>
 
-      <footer class="log-wrap">
-        <div class="log-label">SESSION LOG</div>
-        <pre id="log" class="log">&gt; zaku demo ready — connect a BSC testnet wallet to start</pre>
+      <footer class="colophon">
+        <div class="footer-main">
+          <span class="footer-brand"><span class="logo-mark small" aria-hidden="true"><svg viewBox="0 0 64 64" role="img" aria-hidden="true" focusable="false"><path d="M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0v5.5a8.7 6.5 0 0 1-17.3 0 8.7 6.5 0 0 1-17.4 0 8.7 6.5 0 0 1-17.3 0Z" fill="#f0b90b"/><path d="M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0" fill="none" stroke="#0e8a56" stroke-width="3.4" stroke-linecap="round"/><path d="M13 33v20M51 33v20" stroke="#171106" stroke-width="4" stroke-linecap="round"/><path d="M32 34 45 47 32 60 19 47Z" fill="#0e8a56"/><path d="M32 34 45 47H19Z" fill="#16a34a"/><path d="M32 40.5 38.5 47 32 53.5 25.5 47Z" fill="#fff7df"/><circle cx="32" cy="45.8" r="2.3" fill="#171106"/><path d="M32 47.4v3.4" stroke="#171106" stroke-width="2.6" stroke-linecap="round"/></svg></span><strong>ZAKU</strong></span>
+          <p>Private P2P for Nigeria. Nigeria first, built to travel.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="#home" data-tab-link="home">Home</a>
+          <a href="#trade-room" data-tab-link="trade">Trade room</a>
+          <a href="#story" data-tab-link="privacy">Privacy</a>
+          <a href="#proof" data-tab-link="proof">Proof</a>
+        </nav>
+        <nav class="footer-links" aria-label="Resources">
+          <a href="https://github.com/RaphaelC4/zaku" target="_blank" rel="noreferrer">GitHub ↗</a>
+          <a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">Threat model ↗</a>
+          <a href="https://docs.zama.org" target="_blank" rel="noreferrer">Zama docs ↗</a>
+        </nav>
+        <small>Testnet demo · no real funds · dispute resolver is a trusted role for now · pitch video shows v4, live demo runs v8 escrow.</small>
       </footer>
 
-      <footer class="colophon">
-        ZAKU — built on Zama Protocol · BNB Smart Chain testnet (no real funds) ·
-        quotes, matching and fills use FHE · the arbiter is a trusted role, stated in
-        <a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">the threat model</a>
-        · the pitch video (2:25) shows the earlier v4 settle flow — this demo runs
-        the v8 escrow (fixed-denomination shield, per-match receipt, receipt-gated
-        confirm, named-counterparty quotes, 1,000 USDC demo shield limit)
-        · <a href="https://docs.zama.org" target="_blank" rel="noreferrer">docs.zama.org</a>
-      </footer>
+      <nav class="bottom-nav" aria-label="Mobile sections" role="tablist">
+        <button type="button" role="tab" data-tab-target="home" aria-selected="true" class="active"><span>⌂</span>Home</button>
+        <button type="button" role="tab" data-tab-target="trade" aria-selected="false"><span class="bottom-mark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img" aria-hidden="true" focusable="false"><path d="M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0v5.5a8.7 6.5 0 0 1-17.3 0 8.7 6.5 0 0 1-17.4 0 8.7 6.5 0 0 1-17.3 0Z" fill="#f0b90b"/><path d="M6 25a8.7 8.7 0 0 1 17.3 0 8.7 8.7 0 0 1 17.4 0 8.7 8.7 0 0 1 17.3 0" fill="none" stroke="#0e8a56" stroke-width="3.4" stroke-linecap="round"/><path d="M13 33v20M51 33v20" stroke="#171106" stroke-width="4" stroke-linecap="round"/><path d="M32 34 45 47 32 60 19 47Z" fill="#0e8a56"/><path d="M32 34 45 47H19Z" fill="#16a34a"/><path d="M32 40.5 38.5 47 32 53.5 25.5 47Z" fill="#fff7df"/><circle cx="32" cy="45.8" r="2.3" fill="#171106"/><path d="M32 47.4v3.4" stroke="#171106" stroke-width="2.6" stroke-linecap="round"/></svg></span>Trade</button>
+        <button type="button" role="tab" data-tab-target="privacy" aria-selected="false"><span>◉</span>Privacy</button>
+        <button type="button" role="tab" data-tab-target="proof" aria-selected="false"><span>✓</span>Proof</button>
+      </nav>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
