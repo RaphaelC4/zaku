@@ -773,7 +773,7 @@ a{color:inherit} button,input,select{font:inherit} .skip-link{position:fixed;lef
 .pz .p2p-who b{font-size:1.12rem}
 .pz .p2p-terms b{font-size:1.55rem}
 .pz .p2p-terms small{font-size:.64rem}}
-@media(prefers-reduced-motion:no-preference){.pz #pz-problem.inview .p2p-rival{transition:none}
+@media(prefers-reduced-motion:no-preference){.pz #story.inview .p2p-rival{transition:none}
 .pz .p2p-envelope{animation:pz-sealedGlow 3.8s ease-in-out infinite}
 @keyframes pz-sealedGlow{
     0%,100%{transform:translateY(0);filter:drop-shadow(0 22px 44px rgba(0,0,0,.5)) drop-shadow(0 0 24px rgba(240,185,11,.12))}
@@ -926,15 +926,15 @@ a{color:inherit} button,input,select{font:inherit} .skip-link{position:fixed;lef
 .pz .drop-badge{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:999px;
   background:rgba(255,107,94,.14);border:1px solid rgba(255,107,94,.5);color:#a32c1f;
   font-family:var(--font-m);font-size:.66rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
-@media(prefers-reduced-motion:no-preference){.pz #pz-problem.inview .amina-react{animation:pz-reactLoop 7s ease-in-out 1.6s infinite}
+@media(prefers-reduced-motion:no-preference){.pz #story.inview .amina-react{animation:pz-reactLoop 7s ease-in-out 1.6s infinite}
 @keyframes pz-reactLoop{0%,8%{opacity:0;transform:translateY(6px) rotate(-2deg)}
     18%,72%{opacity:1;transform:none}86%,100%{opacity:0;transform:translateY(-4px)}}
-.pz #pz-problem.inview .rival-terms b{animation:pz-pricePulse 7s ease-in-out 1.2s infinite}
+.pz #story.inview .rival-terms b{animation:pz-pricePulse 7s ease-in-out 1.2s infinite}
 @keyframes pz-pricePulse{0%,10%{transform:scale(1)}18%{transform:scale(1.14)}28%,100%{transform:scale(1)}}
-.pz #pz-problem.inview .drop-badge{animation:pz-badgePop 7s ease-in-out 1.2s infinite}
+.pz #story.inview .drop-badge{animation:pz-badgePop 7s ease-in-out 1.2s infinite}
 @keyframes pz-badgePop{0%,10%{opacity:0;transform:translateY(6px) scale(.8)}
     20%,78%{opacity:1;transform:none}90%,100%{opacity:0}}
-.pz #pz-problem.inview .p2p-rival{animation:pz-rivalNudge 7s ease-in-out 1.2s infinite}
+.pz #story.inview .p2p-rival{animation:pz-rivalNudge 7s ease-in-out 1.2s infinite}
 @keyframes pz-rivalNudge{0%,10%{transform:translateX(10px)}22%,100%{transform:none}}}
 .pz .orbit-dot{position:absolute;width:9px;height:9px;z-index:1;transform:rotate(45deg);
   background:linear-gradient(135deg,var(--yellow) 50%,var(--mint) 50%);
@@ -1022,35 +1022,35 @@ a{color:inherit} button,input,select{font:inherit} .skip-link{position:fixed;lef
 .pz .pulse-dot{width:11px;height:11px;margin-top:-5px}
 .pz .pulse-l,.pz .pulse-r{animation-duration:2.2s}
 .pz .eye-chip .pupil{animation-duration:2.6s}
-.pz #pz-problem.inview .p2p-rival{animation:pz-rivalSeq 10s ease-in-out infinite}
+.pz #story.inview .p2p-rival{animation:pz-rivalSeq 10s ease-in-out infinite}
 @keyframes pz-rivalSeq{0%,6%{opacity:0;transform:translateX(16px)}
     13%,88%{opacity:1;transform:none}
     95%,100%{opacity:0;transform:translateX(8px)}}
-.pz #pz-problem.inview .drop-badge{animation:pz-badgeSeq 10s ease-in-out infinite}
+.pz #story.inview .drop-badge{animation:pz-badgeSeq 10s ease-in-out infinite}
 @keyframes pz-badgeSeq{0%,10%{opacity:0;transform:translateY(6px) scale(.8)}
     16%,88%{opacity:1;transform:none}95%,100%{opacity:0}}
-.pz #pz-problem.inview .uc2{animation:pz-chip2Seq 10s ease-in-out infinite}
+.pz #story.inview .uc2{animation:pz-chip2Seq 10s ease-in-out infinite}
 @keyframes pz-chip2Seq{0%,27%{opacity:0;transform:translateY(9px) scale(.92)}
     34%,88%{opacity:1;transform:none}95%,100%{opacity:0}}
-.pz #pz-problem.inview .uc3{animation:pz-chip3Seq 10s ease-in-out infinite}
+.pz #story.inview .uc3{animation:pz-chip3Seq 10s ease-in-out infinite}
 @keyframes pz-chip3Seq{0%,49%{opacity:0;transform:translateY(9px) scale(.92)}
     56%,88%{opacity:1;transform:none}95%,100%{opacity:0}}
-.pz #pz-problem.inview .react.r1{animation:pz-react1Seq 10s ease-in-out infinite}
+.pz #story.inview .react.r1{animation:pz-react1Seq 10s ease-in-out infinite}
 @keyframes pz-react1Seq{0%,9%{opacity:0;transform:translateY(6px) rotate(-2deg)}
     15%,27%{opacity:1;transform:none}
     33%,100%{opacity:0;transform:translateY(-4px)}}
-.pz #pz-problem.inview .react.r2{animation:pz-react2Seq 10s ease-in-out infinite}
+.pz #story.inview .react.r2{animation:pz-react2Seq 10s ease-in-out infinite}
 @keyframes pz-react2Seq{0%,31%{opacity:0;transform:translateY(6px) rotate(2deg)}
     37%,49%{opacity:1;transform:none}
     55%,100%{opacity:0;transform:translateY(-4px)}}
-.pz #pz-problem.inview .react.r3{animation:pz-react3Seq 10s ease-in-out infinite}
+.pz #story.inview .react.r3{animation:pz-react3Seq 10s ease-in-out infinite}
 @keyframes pz-react3Seq{0%,53%{opacity:0;transform:translateY(6px) rotate(-1deg)}
     59%,88%{opacity:1;transform:none}95%,100%{opacity:0}}
-.pz #pz-problem.inview .rival-terms b{animation:pz-priceSeq 10s ease-in-out infinite}
+.pz #story.inview .rival-terms b{animation:pz-priceSeq 10s ease-in-out infinite}
 @keyframes pz-priceSeq{0%,9%{transform:scale(1)}13%{transform:scale(1.16)}
     18%,30%{transform:scale(1)}34%{transform:scale(1.12)}
     39%,52%{transform:scale(1)}56%{transform:scale(1.12)}61%,100%{transform:scale(1)}}
-.pz #pz-problem.inview .av-amina{animation:pz-aminaJolt 10s ease-in-out infinite}
+.pz #story.inview .av-amina{animation:pz-aminaJolt 10s ease-in-out infinite}
 @keyframes pz-aminaJolt{0%,10%{transform:none}13%{transform:rotate(-5deg)}
     16%{transform:rotate(2deg)}19%,31%{transform:none}34%{transform:rotate(-5deg)}
     37%{transform:rotate(2deg)}40%,53%{transform:none}56%{transform:rotate(-6deg)}
@@ -1344,4 +1344,32 @@ a{color:inherit} button,input,select{font:inherit} .skip-link{position:fixed;lef
   .panel,.log-wrap{scroll-margin-top:140px}
   .colophon{grid-template-columns:1fr 1fr;gap:22px}
   .footer-main{grid-column:1/-1}
+}
+
+/* ===== Privacy/proof/logo pass ===== */
+/* Undercut loop runs only while Privacy tab is active; hidden tab = paused/restarted on entry */
+body:not([data-active-tab="privacy"]) #story .p2p-rival,body:not([data-active-tab="privacy"]) #story .uc-chip,body:not([data-active-tab="privacy"]) #story .react,body:not([data-active-tab="privacy"]) #story .drop-badge,body:not([data-active-tab="privacy"]) #story .eye-chip .pupil,body:not([data-active-tab="privacy"]) #story .orbit-dot,body:not([data-active-tab="privacy"]) #story .p2p-envelope{animation-play-state:paused!important}
+.pz .zaku-mark{width:100%;height:100%}
+.pz .mark-knot{transform-box:view-box;transform-origin:32px 47px;animation:pz-corePulse 2.6s ease-in-out infinite}
+.bottom-nav .bottom-mark{display:grid;place-items:center;width:22px;height:22px;background:var(--cream);border-radius:7px}
+.bottom-nav .bottom-mark svg{width:17px;height:17px}
+.observer-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;list-style:none;margin:18px 0;padding:0}
+.observer-steps li{border:1px solid var(--line);border-radius:16px;padding:14px;background:rgba(255,247,223,.04)}
+.observer-steps b{display:block;margin-bottom:6px}
+.observer-steps span{color:var(--muted);font-size:13.5px;line-height:1.5}
+.observer-state{border:1px solid rgba(240,185,11,.4);background:rgba(240,185,11,.08);border-radius:14px;padding:12px 14px;font-weight:700;margin:0 0 16px}
+.observer-col-label{font:700 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin:0 0 8px}
+.observer-attack .btn{width:100%}
+.proof-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.proof-cards article{border:1px solid var(--line);border-radius:16px;padding:16px;background:linear-gradient(160deg,rgba(255,247,223,.055),rgba(255,247,223,.025))}
+.proof-cards b{display:block;font-family:var(--display);font-size:17px;margin-bottom:7px}
+.proof-cards span{color:var(--muted);font-size:14px;line-height:1.55}
+.proof-cards i{color:var(--gold2);font-style:normal;font-weight:750}
+@media(max-width:760px){.observer-steps{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){
+  #story .p2p-rival,#story .uc-chip,#story .drop-badge{opacity:1!important;transform:none!important;animation:none!important}
+  #story .react{animation:none!important}
+  #story .react.r1,#story .react.r2{display:none}
+  #story .react.r3{opacity:1!important}
+  #story .eye-chip .pupil,#story .orbit-dot,#story .p2p-envelope,.pz .mark-knot{animation:none!important}
 }

@@ -22,6 +22,7 @@ export function initHomePreview(): void {
     panels.forEach((p) => { const on = p.dataset.tabPanel === tab; p.hidden = !on; p.classList.toggle("tab-active", on); });
     tabButtons.forEach((b) => { const on = b.dataset.tabTarget === tab; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
     document.querySelectorAll<HTMLElement>(".nav-links [data-tab-link]").forEach((a) => { const on = a.dataset.tabLink === tab; a.classList.toggle("active", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    if (tab === "privacy") { const story = $("story"); if (story) { story.classList.remove("inview"); requestAnimationFrame(() => requestAnimationFrame(() => story.classList.add("inview"))); } }
     if (opts.pushHash) history.replaceState(null, "", tabHashes[tab]);
     if (opts.scroll) window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
     document.dispatchEvent(new CustomEvent("zaku:tab", { detail: tab }));
@@ -37,7 +38,7 @@ export function initHomePreview(): void {
 
   /* entrance reveals (prototype inview) */
   const inview = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("inview"); inview.unobserve(e.target); } }), { threshold: 0.12 });
-  document.querySelectorAll(".pz section, .pz header").forEach((s) => inview.observe(s));
+  document.querySelectorAll(".pz section, .pz header, #story").forEach((s) => inview.observe(s));
 
   /* hero canvas: encrypted particle field (prototype, 46 desktop / 20 mobile) */
   const canvas = $<HTMLCanvasElement>("pz-field");

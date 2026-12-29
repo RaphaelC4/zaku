@@ -98,6 +98,7 @@ const tapeList = $("#tapeList");
 const observerData = $("#observerData");
 const observerBtn = $<HTMLButtonElement>("#observerBtn");
 const observerResult = $("#observerResult");
+const observerState = $("#observerState");
 const logEl = $("#log");
 
 const statusPool = $("#statusPool");
@@ -383,6 +384,15 @@ function updateButtons(): void {
   matchBtn.disabled = !ready || cooling;
   matchBtn.textContent = cooling ? `Check match privately · wait ${cdSecs}s` : "Check match privately";
   observerBtn.disabled = !(session !== null && matches.length > 0);
+  if (observerState) {
+    observerState.textContent = !session
+      ? "Not ready yet — connect a wallet, then seal + match two offers in the Trade room first."
+      : matches.length === 0
+        ? quotes.length === 0
+          ? "Step 1 of 3 — seal an offer in the Trade room, then match it. Nothing sealed to attack yet."
+          : "Step 1 of 3 — offers are sealed. Now check a match privately in the Trade room, then come back."
+        : `Ready — latest match #${matches[matches.length - 1].id} is sealed. Press “Try to open it”: a refusal means strangers stay locked out.`;
+  }
   updateBatchBar(ready);
   updateAgentState();
 }
@@ -725,7 +735,7 @@ function escrowChip(matchId: number): string {
 
 function renderObserver(): void {
   if (quotes.length === 0 && matches.length === 0) {
-    observerData.innerHTML = `<div class="observer-empty">Connect and seal an offer to see the public surface.</div>`;
+    observerData.innerHTML = `<div class="observer-empty">Nothing to attack yet. Connect, seal an offer in the Trade room, match it — then this panel shows exactly what strangers can see.</div>`;
     return;
   }
 
@@ -846,7 +856,7 @@ function onDisconnect(): void {
   connectBtn.textContent = "Connect wallet";
   connectBtn.classList.remove("btn-ghost");
   connectBtn.classList.add("btn-accent");
-  observerResult.textContent = "// no attempt yet";
+  observerResult.textContent = "No attempt yet. Press “Try to open it” after a match — the real result shows here.";
 
   renderAll();
   log("disconnected — reconnect any time", "ok");
@@ -1290,14 +1300,14 @@ async function onConfirm(id: number): Promise<void> {
 async function onObserverAttempt(): Promise<void> {
   const m = matches[matches.length - 1];
   if (!m) return;
-  observerResult.textContent = `// asking the relayer to publicly decrypt\n// ${m.fillPrice}`;
+  observerResult.textContent = `Asking the network to show everybody the agreed rate of match #${m.id}…\n(tech: public-decrypt request on the fill ciphertext handle)`;
   try {
     const out = await attemptObserverDecrypt(m.fillPrice);
-    observerResult.textContent = `// UNEXPECTED — this should never happen\n${out}`;
+    observerResult.textContent = `⚠ UNEXPECTED — it opened. This should never happen; treat confidentiality as broken and report it.\n${out}`;
     log("observer decrypt SUCCEEDED — confidentiality broken, report this", "err");
   } catch (e) {
     const msg = errText(e);
-    observerResult.textContent = `✗ ACCESS DENIED\n\nthe fill handle is not publicly decryptable.\nZaku never grants public ACL on fill data.\n\nrelayer said: ${msg.slice(0, 300)}`;
+    observerResult.textContent = `✗ REFUSED — pass ✓\n\nStrangers cannot open the agreed rate. Only the two traders hold the key.\n(tech: fill ciphertext has no public decrypt permission / ACL)\n\nNetwork said: ${msg.slice(0, 300)}`;
     log("observer public-decrypt denied — fill stays sealed", "ok");
   }
 }
