@@ -1,5 +1,5 @@
 // Purpose tabs + last-prototype animation ported faithfully (hero particle
-// field, scramble masks, 6-step Amina/Bola sim, escrow timeline).
+// field, scramble masks, 6-step Amina/Bola sim).
 // Prototype ids are pz-prefixed in markup; timings/copy match the prototype.
 type TabName = "home" | "trade" | "privacy" | "proof";
 const tabHashes: Record<TabName, string> = { home: "#home", trade: "#trade-room", privacy: "#story", proof: "#proof" };
@@ -205,45 +205,4 @@ export function initHomePreview(): void {
   }
   goTo(0, false); syncControls();
 
-  /* escrow timeline (prototype) */
-  const ESCROW = [
-    { t: "Locked", d: "Locked first." }, { t: "Checked", d: "On-chain check." },
-    { t: "Sent", d: "₦774,000 by bank." }, { t: "Confirmed", d: "Both confirm." },
-    { t: "Released", d: "To Bola. Or refund." },
-  ];
-  const icons = [
-    '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
-    '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
-    '<path d="M4 7h13M13 3.5 16.5 7 13 10.5M20 17H7M11 13.5 7.5 17 11 20.5"/>',
-    '<path d="m4.5 12.5 5 5L19.5 7"/>',
-    '<path d="M12 3v10M7.5 9 12 13.5 16.5 9"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5V17"/>',
-  ];
-  const nodesEl = $("pz-escrowNodes"), fill = $("pz-escrowFill");
-  if (nodesEl && fill) {
-    ESCROW.forEach((s, i) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "enode"; b.setAttribute("aria-label", `Stage ${i + 1}: ${s.t}`);
-      b.innerHTML = `<span class="ball"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[i]}</svg></span><span class="lbl">${s.t}</span>`;
-      b.addEventListener("click", () => selectEscrow(i));
-      nodesEl.appendChild(b);
-    });
-    const enodes = [...nodesEl.children] as HTMLElement[];
-    const selectEscrow = (i: number) => {
-      enodes.forEach((n, j) => { n.classList.toggle("lit", j <= i); n.classList.toggle("sel", j === i); });
-      fill.style.width = (i / (ESCROW.length - 1)) * 100 + "%"; fill.style.height = "100%";
-      $("pz-dNum")!.textContent = "0" + (i + 1);
-      $("pz-dTitle")!.textContent = ESCROW[i].t;
-      $("pz-dText")!.textContent = ESCROW[i].d;
-    };
-    selectEscrow(0);
-    let escrowSeen = false;
-    const line = $("pz-escrowLine");
-    if (line) new IntersectionObserver((en, obs) => {
-      if (en[0].isIntersecting && !escrowSeen) {
-        escrowSeen = true; obs.disconnect();
-        if (reduced) { selectEscrow(4); return; }
-        let i = 0; const next = () => { selectEscrow(i); if (i < 4) { i++; setTimeout(next, 850); } }; next();
-      }
-    }, { threshold: 0.4 }).observe(line);
-  }
 }
