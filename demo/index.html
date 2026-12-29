@@ -16,9 +16,9 @@
       <header class="topbar" aria-label="Zaku navigation">
         <a class="brand" href="#home" data-tab-link="home" aria-label="Zaku home">
           <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path class="logo-gold" d="M7 7h50L29 29h28v28H7l28-28H7z"/><path class="logo-green" d="M32 23l9 9-9 9-9-9z"/><circle cx="32" cy="32" r="3.2" fill="#fff7df"/></svg></span>
-          <span class="brand-copy"><strong>ZAKU</strong></span>
+          <span class="brand-copy"><strong>ZAKU</strong><small>Private P2P · Nigeria</small></span>
         </a>
-        <nav class="nav-links" aria-label="Homepage sections">
+        <nav class="nav-links" aria-label="Main">
           <a href="#home" data-tab-link="home">Home</a><a href="#trade-room" data-tab-link="trade">Trade room</a><a href="#story" data-tab-link="privacy">Privacy</a><a href="#proof" data-tab-link="proof">Proof</a>
         </nav>
         <div class="topbar-right">
@@ -28,13 +28,6 @@
           <button id="connectBtn" class="btn btn-accent">Connect</button>
         </div>
       </header>
-
-      <nav class="purpose-tabs" aria-label="Zaku sections" role="tablist">
-        <button type="button" role="tab" data-tab-target="home" aria-selected="true" class="active"><span>⌂</span>Home</button>
-        <button type="button" role="tab" data-tab-target="trade" aria-selected="false"><span>◆</span>Trade room</button>
-        <button type="button" role="tab" data-tab-target="privacy" aria-selected="false"><span>◉</span>Privacy</button>
-        <button type="button" role="tab" data-tab-target="proof" aria-selected="false"><span>✓</span>Proof</button>
-      </nav>
 
       <main>
         <div class="pz" data-view="trader">
@@ -363,6 +356,25 @@
 </div>
   </div>
 </section>
+<section class="home-organized tab-panel" data-tab-panel="home" aria-label="How Zaku works">
+  <div class="trust-row" aria-label="Why traders trust Zaku">
+    <span>🔒 Sealed rate + amount</span><span>🤝 Match unseen</span><span>🏦 Escrow till both confirm</span><span>🇳🇬 Built for Nigeria</span>
+  </div>
+  <div class="section-head">
+    <p class="eyebrow">How it works</p>
+    <h2>Simple as 1, 2, 3.</h2>
+    <p>Seal your price. Find your match. Settle with escrow.</p>
+  </div>
+  <div class="how-grid">
+    <article><span>1</span><h3>Seal</h3><p>Your rate and amount stay hidden.</p></article>
+    <article><span>2</span><h3>Match</h3><p>Zaku checks offers without opening them.</p></article>
+    <article><span>3</span><h3>Settle</h3><p>Crypto stays locked till both sides confirm.</p></article>
+  </div>
+  <div class="home-cta">
+    <div><h3>Ready when you are.</h3><p>Testnet demo — no real funds, no pressure.</p></div>
+    <a class="btn btn-accent btn-large" href="#trade-room" data-tab-link="trade">Launch trade room →</a>
+  </div>
+</section>
 </div>
 <div class="pz" data-view="trader">
 <section class="cream tab-panel" id="story" data-tab-panel="privacy">
@@ -439,12 +451,12 @@
 </section>
 </div>
 <section class="privacy-observer tab-panel" data-tab-panel="privacy">
-          <div class="section-heading"><h2>Strangers: nothing.</h2></div>
+          <div class="section-head"><p class="eyebrow">What strangers see</p><h2>Strangers see nothing.</h2><p>Try to open a sealed offer. It will refuse.</p></div>
           <section class="panel panel-observer" id="observerPanel">
-              <h2><span class="step step-warn">!</span> Public decrypt</h2>
+              <h2><span class="step step-warn">!</span> Try public decrypt</h2><p class="panel-hint">This is the attack. Watch it fail.</p>
 
               <div class="observer-grid">
-                <div class="observer-data" id="observerData"><div class="observer-empty">Seal first.</div></div>
+                <div class="observer-data" id="observerData"><div class="observer-empty">Seal an offer first, then come back here.</div></div>
                 <div class="observer-attack"><button id="observerBtn" class="btn btn-danger" disabled>Try</button><pre id="observerResult" class="observer-result">// —</pre></div>
               </div>
           </section>
@@ -452,16 +464,20 @@
 
 
 <section class="dig-deeper tab-panel" id="proof" data-tab-panel="proof">
-          <div class="section-heading"><h2>Proof</h2></div>
-          <div class="trust-strip"><span>Sealed terms</span><span>Ciphertext match</span><span>Traders-only reveal</span><span>Decrypt denied</span><span>Receipt check</span></div>
-          <details class="help"><summary>Desks</summary><p>Named · batch ≤6 · relay · disputes.</p></details>
-          <details class="help"><summary>Limits</summary><p>Addresses/timing public. Bank leg: people confirm. Testnet.</p></details>
-          <p class="proof-links"><a href="https://github.com/RaphaelC4/zaku" target="_blank" rel="noreferrer">GitHub</a> · <a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">Threat model</a></p>
+          <div class="section-head"><p class="eyebrow">Proof</p><h2>Built in the open.</h2><p>Check the code, the limits, and the safety story yourself.</p></div>
+          <div class="proof-group"><h3>What Zaku proves</h3>
+          <div class="trust-strip"><span>Sealed terms</span><span>Checked, not opened</span><span>Traders-only reveal</span><span>Decrypt denied</span><span>Receipt check</span></div></div>
+          <div class="proof-group"><h3>For serious desks</h3>
+          <details class="help"><summary>Desk tools</summary><p>Named counterparty · batch up to 6 · assistant relay · dispute resolver.</p></details></div>
+          <div class="proof-group"><h3>Honest limits</h3>
+          <details class="help"><summary>What still shows</summary><p>Wallet addresses and timing are public. The naira bank leg is confirmed by people, not the contract. This demo runs on testnet — no real funds.</p></details></div>
+          <div class="proof-group"><h3>Links</h3>
+          <p class="proof-links"><a href="https://github.com/RaphaelC4/zaku" target="_blank" rel="noreferrer">GitHub ↗</a><a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">Threat model ↗</a><a href="https://docs.zama.org" target="_blank" rel="noreferrer">Zama docs ↗</a></p></div>
         </section>
 
         <section class="trade-room tab-panel" id="trade-room" data-tab-panel="trade">
           <div class="trade-head">
-            <div><h2>Trade room</h2></div>
+            <div><p class="eyebrow">Trade room</p><h2>Your private desk.</h2><p class="trade-lede">Offer → Match → Escrow. One step at a time.</p></div>
             <span class="room-badge">Testnet · no real funds</span>
           </div>
 
@@ -484,29 +500,29 @@
             <button type="button" data-scroll-target="matchPanel">Match</button>
             <button type="button" data-scroll-target="quotesPanel">Sealed offers</button>
             <button type="button" data-scroll-target="tapePanel">Escrow</button>
-            <button type="button" data-scroll-target="agentPanel">Assistant</button>
+            <button type="button" data-scroll-target="agentPanel">Assistant</button><button type="button" data-scroll-target="activityPanel">Activity</button>
           </nav>
 
           <div class="grid">
             <section class="panel" id="composerPanel">
-              <h2><span class="step">1</span> Seal offer</h2>
+              <h2><span class="step">1</span> Seal offer</h2><p class="panel-hint">Hide your rate and amount.</p>
               <div class="side-toggle" role="radiogroup" aria-label="Trade side">
                 <button id="sideBuy" class="side-btn side-buy active" role="radio" aria-checked="true">Buy USDT</button>
                 <button id="sideSell" class="side-btn side-sell" role="radio" aria-checked="false">Sell USDT</button>
               </div>
               <label class="field"><span>Rate ₦/USDT</span><input id="rateInput" type="text" inputmode="decimal" placeholder="1612.40" autocomplete="off" /></label>
               <label class="field"><span>Amount USDT</span><input id="sizeInput" type="text" inputmode="decimal" placeholder="100" autocomplete="off" /></label>
-              <p class="fineprint size-limit" id="sizeLimitHint">≤1,000 USDC.</p>
-              <p class="fineprint warn size-limit" id="sizeLimitWarn" hidden>⚠ Over shield.</p>
+              <p class="fineprint size-limit" id="sizeLimitHint">Demo shield limit: 1,000.</p>
+              <p class="fineprint warn size-limit" id="sizeLimitWarn" hidden>⚠ Above the demo shield limit.</p>
               <label class="field"><span>Only wallet (opt.)</span><input id="counterpartyInput" type="text" spellcheck="false" placeholder="0x… (blank = anyone)" autocomplete="off" /></label>
-              <p class="fineprint size-limit" id="counterpartyHint">Name = public.</p>
+              <p class="fineprint size-limit" id="counterpartyHint">Heads up: a named wallet is public.</p>
               <label class="field"><span>Expires</span><select id="ttlSelect"><option value="600">10m</option><option value="3600" selected>1h</option><option value="86400">24h</option></select></label>
               <button id="sealBtn" class="btn btn-accent btn-block" disabled>Seal offer</button>
 
             </section>
 
             <section class="panel" id="matchPanel">
-              <h2><span class="step">2</span> Match</h2>
+              <h2><span class="step">2</span> Match</h2><p class="panel-hint">Check two offers — no opening.</p>
               <div class="match-row">
                 <label class="field"><span>Offer A</span><input id="matchA" type="number" min="0" placeholder="0" /></label>
                 <span class="match-x">×</span>
@@ -517,35 +533,47 @@
             </section>
 
             <section class="panel panel-wide" id="quotesPanel">
-              <h2><span class="step">3</span> Sealed offers</h2>
+              <h2><span class="step">3</span> Sealed offers</h2><p class="panel-hint">Live offers. Terms stay sealed.</p>
 
               <div class="table-wrap"><table id="quoteTable"><thead><tr><th>ID</th><th>Trader</th><th>For</th><th>Expires</th><th>Terms</th><th>State</th><th></th></tr></thead><tbody id="quoteList"><tr class="empty-row"><td colspan="7">None yet.</td></tr></tbody></table></div>
-              <div class="batch-row"><p class="fineprint" id="batchHint">Pick 2–6.</p><button id="batchBtn" class="btn btn-accent" disabled>Batch check</button></div>
+              <div class="batch-row"><p class="fineprint" id="batchHint">Pick 2–6 offers to check together.</p><button id="batchBtn" class="btn btn-accent" disabled>Batch check</button></div>
             </section>
 
             <section class="panel panel-wide" id="tapePanel">
-              <h2><span class="step">4</span> Escrow</h2>
+              <h2><span class="step">4</span> Escrow</h2><p class="panel-hint">Locked till both sides confirm.</p>
               <div id="tapeList" class="tape"><div class="tape-empty">No matches yet.</div></div>
             </section>
 
             <section class="panel" id="agentPanel">
-              <h2><span class="step">5</span> Assistant</h2>
+              <h2><span class="step">5</span> Assistant</h2><p class="panel-hint">Let an assistant relay — never change terms.</p>
               <div class="field"><span>Assistant wallet</span><div class="agent-row"><input id="agentInput" type="text" spellcheck="false" aria-label="Assistant wallet address" placeholder="0x…" /><button id="agentMineBtn" class="btn btn-ghost" disabled>Mine</button></div></div>
               <div class="agent-row"><button id="mandateBtn" class="btn btn-accent" disabled>Sign</button><button id="relayBtn" class="btn" disabled>Relay</button></div>
-              <p class="fineprint" id="agentState">Relay only.</p>
+              <p class="fineprint" id="agentState">Relay only — terms cannot change.</p>
             </section>
 
           </div>
 
-          <footer class="log-wrap"><div class="log-label">Activity</div><pre id="log" class="log">&gt; Connect to start</pre></footer>
+          <footer class="log-wrap" id="activityPanel"><div class="log-label">Activity <small>Everything that happens, in plain sight.</small></div><pre id="log" class="log">&gt; Connect to start</pre></footer>
         </section>
       </main>
 
       <footer class="colophon">
-        <span class="footer-brand"><span class="logo-mark small" aria-hidden="true"><svg viewBox="0 0 64 64"><path class="logo-gold" d="M7 7h50L29 29h28v28H7l28-28H7z"/><path class="logo-green" d="M32 23l9 9-9 9-9-9z"/></svg></span><strong>ZAKU</strong></span>
-        <span>Nigeria first.</span><span>Testnet · no funds</span>
-        <span><a href="https://github.com/RaphaelC4/zaku" target="_blank" rel="noreferrer">GitHub</a> · <a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">Threat model</a> · <a href="https://docs.zama.org" target="_blank" rel="noreferrer">Zama docs</a></span>
-        <small>Resolver trusted. Video v4 · demo v8.</small>
+        <div class="footer-main">
+          <span class="footer-brand"><span class="logo-mark small" aria-hidden="true"><svg viewBox="0 0 64 64"><path class="logo-gold" d="M7 7h50L29 29h28v28H7l28-28H7z"/><path class="logo-green" d="M32 23l9 9-9 9-9-9z"/></svg></span><strong>ZAKU</strong></span>
+          <p>Private P2P for Nigeria. Nigeria first, built to travel.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="#home" data-tab-link="home">Home</a>
+          <a href="#trade-room" data-tab-link="trade">Trade room</a>
+          <a href="#story" data-tab-link="privacy">Privacy</a>
+          <a href="#proof" data-tab-link="proof">Proof</a>
+        </nav>
+        <nav class="footer-links" aria-label="Resources">
+          <a href="https://github.com/RaphaelC4/zaku" target="_blank" rel="noreferrer">GitHub ↗</a>
+          <a href="https://github.com/RaphaelC4/zaku/blob/main/docs/THREAT-MODEL.md" target="_blank" rel="noreferrer">Threat model ↗</a>
+          <a href="https://docs.zama.org" target="_blank" rel="noreferrer">Zama docs ↗</a>
+        </nav>
+        <small>Testnet demo · no real funds · dispute resolver is a trusted role for now · pitch video shows v4, live demo runs v8 escrow.</small>
       </footer>
 
       <nav class="bottom-nav" aria-label="Mobile sections" role="tablist">

@@ -4,7 +4,7 @@
 type TabName = "home" | "trade" | "privacy" | "proof";
 const tabHashes: Record<TabName, string> = { home: "#home", trade: "#trade-room", privacy: "#story", proof: "#proof" };
 function tabFromHash(hash: string): TabName {
-  if (["#trade-room", "#composerPanel", "#matchPanel", "#quotesPanel", "#tapePanel", "#agentPanel"].includes(hash)) return "trade";
+  if (["#trade-room", "#composerPanel", "#matchPanel", "#quotesPanel", "#tapePanel", "#agentPanel", "#activityPanel"].includes(hash)) return "trade";
   if (["#story", "#observerPanel", "#privacy"].includes(hash)) return "privacy";
   if (hash === "#proof") return "proof";
   return "home";
@@ -21,6 +21,7 @@ export function initHomePreview(): void {
     document.body.dataset.activeTab = tab;
     panels.forEach((p) => { const on = p.dataset.tabPanel === tab; p.hidden = !on; p.classList.toggle("tab-active", on); });
     tabButtons.forEach((b) => { const on = b.dataset.tabTarget === tab; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
+    document.querySelectorAll<HTMLElement>(".nav-links [data-tab-link]").forEach((a) => { const on = a.dataset.tabLink === tab; a.classList.toggle("active", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     if (opts.pushHash) history.replaceState(null, "", tabHashes[tab]);
     if (opts.scroll) window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
     document.dispatchEvent(new CustomEvent("zaku:tab", { detail: tab }));
