@@ -19,6 +19,13 @@ import {
 import { bscTestnet as viemBscTestnet } from "viem/chains";
 
 export const RPC_URL = "https://bsc-testnet-rpc.publicnode.com";
+// Fallbacks for anonymous reads: one unreachable RPC must not leave the
+// status strip on placeholders for the whole session.
+export const RPC_URLS = [
+  RPC_URL,
+  "https://bsc-testnet.bnbchain.org",
+  "https://bsc-testnet-dataseed.bnbchain.org",
+];
 export const CHAIN_ID = 97;
 
 interface Eip1193Provider {
