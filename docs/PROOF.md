@@ -12,14 +12,14 @@
 | Stranger tries to open it? | Refused on-chain, live |
 | Money safety? | Escrow: release / refund / dispute / arbiter — all run live |
 | Mainnet? | Zama BSC mainnet planned Q1 2027; testnet by design today |
-| Honest limits | Single arbiter, demand unmeasured, no formal audit, no partner signed |
+| Honest limits | Safe owners not yet independent, demand unmeasured, no formal audit, no partner signed |
 
 | Link | |
 |---|---|
 | Live demo | https://zaku-bnb.vercel.app |
 | Video (1:20) | https://youtu.be/oHoDFjtbKcY |
 | Repo | https://github.com/RaphaelC4/zaku |
-| Detail | [README](../README.md) · [JUDGING](JUDGING.md) · [THREAT-MODEL](THREAT-MODEL.md) |
+| Detail | [README](../README.md) · [JUDGING](JUDGING.md) · [THREAT-MODEL](THREAT-MODEL.md) · [SECURITY-REVIEW](SECURITY-REVIEW.md) · [DEMAND](DEMAND-VALIDATION.md) |
 
 Every claim below points at a deployed address, a transaction,
 a named test, or an honest limit. This page is the map.
@@ -45,7 +45,7 @@ Strongest point: judges verify, not trust.
 
 ![Stranger test](screenshots/stranger-desktop.svg)
 
-**Trade room — real desk on the v9 pool.**
+**Trade room — real desk on the production pool.**
 Seal → match privately → escrow, BSC 97 status strip.
 Strongest point: working product, not a mockup.
 
@@ -66,17 +66,18 @@ Strongest point: transparency as a feature.
 
 | Item | Value (BSC testnet, chain 97) |
 |---|---|
-| `ZakuPool` (v9, current) | `0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2` |
-| Deploy tx | `0xf30b7228af6162aceb5b74e6ed3471cf9ccb13e0fa4cb5b7b8099caf30ad0cdc` |
+| `ZakuPool` (v10, current) | `0xa34be7e7b6f5c52346887f2fa5cbb9f996f23849` |
+| Deploy tx | `0x849db3e3219e1949c2af3102ef47382b4bb3676036a0f88d573182dabf382338` |
 | Block / gas | 151407727 · 3,519,232 @ 0.1 gwei |
-| Arbiter (dispute resolver) | `0x9FC8dAFF60ca09BEe8d4aEeA8F3fc84c9E8c3167` |
+| Arbiter (dispute resolver) | **Safe 2-of-3** `0x2ad5694482031ed4f291045a058cece439f1e69c` (owners `0x4577…3641`, `0xBE53…1645`, `0xD886…7840B`; threshold 2 read on-chain) |
 | Settlement token | Zama `cUSDCMock` (testnet mock, by hackathon rule) |
 | Settle window / bond | 60s demo value (production 48–72h) / 0.0005 tBNB |
 
-v9 = same code as v8, fresh arbiter, redeployed 2026-12-30
-because the v8 arbiter key was unavailable to the operator.
-Dispute resolution must never be unreachable.
-Superseded pools: README §Deploy.
+v10 = same code, arbiter is a Safe 2-of-3 multisig — no single
+person can rule a dispute. Owners are generated testnet keys held
+by one operator today (mechanism proven, decentralisation not
+claimed); mainnet requires three independent holders.
+Superseded: v9 single-EOA pool `0xe73e…bd2`, v8, earlier.
 
 **Reproduce it (two wallets, ~5 minutes):**
 
@@ -90,21 +91,23 @@ Superseded pools: README §Deploy.
 Locally: `forge test` — 85 local tests, zero network;
 7 fork tests hit the live BSC testnet FHEVM stack.
 
-**Live transactions (v9, 2026-12-30):**
+**Live transactions (v10, 2026-12-30):**
 
 | Step | Tx |
 |---|---|
-| Seal | `0xfdbf5c26a83c825b4bd730233ba7788350cd1af3c5c0b56dd7c0d18668a90f3d` |
-| Match | `0xb5ae6c123dae57bdce7d7af99d9bda8151af80371bd256918810f7180cc41a4e` |
-| Lock | `0x3949f0815aedcd7ea22a9f788bbab6ff12baf71c6de069b2826ed270558068f0` |
-| Release | `0x2aa03a6888355f1d428350aa61a9cfad64452b737c6de492563982cefaff63d4` |
-| Dispute freeze | `0xf2a76021e8fc85da013a27df40ebf3683b8373ea99aeefc402a802c7c68ca696` |
-| Arbiter release | `0x6a8982595d25d2db37358902034fbc15557d9acc4b5cba72807ea3ae635de5ab` |
-| Arbiter refund | `0xbc440c11651c44a332870928ef69b83e32ca567a8fea63c1610afa600963150b` |
+| Seal (happy) | `0x1f5e7439d3cfb3848705c1ad68d591a15644b12d21cd281d1cf7718f206f3e8e` |
+| Match | `0x6c3d73bd1ef98fa60673bc7c96a3671f4ea979b44cf099e2ee52550e7ab58922` |
+| Lock escrow | `0x00844e66f3ec68a48c2083146b9f44170460ef07853f2ae9bd3cf6b7a1f4c815` |
+| Mutual confirm + release | `0xa8970ea41a67e1dc327de16338745537c59b4564f457fb67885b91f7147e3e25` · `0x29be583328599bf916e837416809a3ba993bb1cc5ee68733c68e0dafa08b115c` |
+| BatchCross — 2 matches, 1 tx | `0x182e91be9889c572feea1290c9e409df84100b2054cd0e02ef579ea9c4d2f02b` |
+| Dispute freeze | `0xcfb5da605786b0ee252f46dd4e0bc93813e294a8c80da790a73b1f2cf8e6bc31` |
+| Safe 2-of-3 release ruling | `0xa24ab3cfbb86924983e7ed38aae05e4ea3ba770505e37aae68efe904d7e550f2` |
+| Safe 2-of-3 refund ruling | `0x6c7ccc7c5858158c27785a7f515f65290213ea197d5145fdb0311a90c82d13a7` |
 
-Also live: observer public decrypt refused;
-stranger dispute/arbitrate reverted;
-refund-while-disputed reverted.
+Also live on v10: observer public decrypt refused; direct EOA
+arbitrate reverted; single Safe signer reverted (1-of-3 cannot
+rule); NGN evidence-hash attestation signed by both parties
+(hash only, synthetic demo reference — see GAP-CORRECTIONS).
 Earlier v8 proof (batch, agent relay, refund,
 wrong-counterparty): README §Judge path.
 
@@ -154,10 +157,10 @@ Full matrix: THREAT-MODEL §3–§4.
 6. A pays naira by bank transfer. Both attest.
    Release spends receipt to A, returns B's bond.
 
-Failure branches, equally live on v9: timeout refund,
+Failure branches, equally live on v10: timeout refund,
 dispute freeze, arbiter release, arbiter refund.
 Batch (≤6 quotes, one tx) and agent relay proven on v8;
-same code on v9.
+same code on v10.
 
 ## 5. Escrow cannot be stolen or locked forever
 
@@ -212,7 +215,7 @@ No contract can see a bank transfer. Full model: THREAT-MODEL.
   inside escrow, sealed terms never sent to partner.
   No partner signed; none claimed.
 - **Disputes:** either maker disputes, freezing that match.
-  Arbiter rules release/refund — both proven live on v9.
+  Arbiter rules release/refund — both proven live on v10 via Safe.
   Production: multisig arbiter, 48–72h window, dispute bonds.
 - **Mainnet readiness:** Zama live on BSC testnet, BSC mainnet
   planned Q1 2027 after the deadline — testnet by design,

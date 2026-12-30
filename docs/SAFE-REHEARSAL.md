@@ -1,10 +1,12 @@
 # Safe 2-of-3 arbiter rehearsal — evidence (BSC testnet)
 
 **Status: rehearsed live on BSC testnet (chain 97), 2026-12-30.**
-This is a **rehearsal pool**, not production v9. Production v9
-(`0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2`) still has a single-EOA
-resolver today. The rehearsal proves the mainnet design: pass a Safe
-2-of-3 address as the pool's immutable `ARBITER` — zero contract change.
+**Update (2026-12-30): promoted to production.** Pool v10
+(`0xa34be7e7b6f5c52346887f2fa5cbb9f996f23849`) uses this Safe as its
+immutable `ARBITER`; happy, batch and both Safe dispute rulings ran
+live on v10 (docs/PROOF.md). Below is the original rehearsal record.
+Owners remain generated testnet keys held by one operator — mechanism
+proven, independent holders are the mainnet requirement.
 
 ## Deployment
 
@@ -47,8 +49,7 @@ dispute (escrow state 2, frozen) → Safe `execTransaction(arbitrate)`.
 
 ## Honest limits
 
-- Rehearsal only: production v9 resolver is still a single EOA. No claim
-  of "multisig live" on the production pool.
+- Production v10 resolver is this Safe. Owners are not yet independent.
 - Rehearsal owners are generated testnet keys held by one operator for
   this rehearsal — this proves the mechanism, not decentralisation.
   Mainnet requires three independent key holders (operator / independent

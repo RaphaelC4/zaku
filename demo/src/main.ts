@@ -168,7 +168,7 @@ const settleConf = new Map<number, [boolean, boolean]>();
 // v5 escrow row per match — read from chain every refresh, never stored
 // locally: the escrow state IS the on-chain state (state 0 = never locked)
 const escrows = new Map<number, EscrowRow>();
-// deployment params (arbiter, window, bond): seeded from the known v9
+// deployment params (arbiter, window, bond): seeded from the known v10
 // deployment's immutable params so the strip is populated on first paint
 // even if every public RPC is unreachable from the visitor's network;
 // verified against chain in init() and overwritten if it disagrees

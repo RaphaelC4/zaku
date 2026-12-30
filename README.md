@@ -9,7 +9,10 @@
 | **Pitch video (1:20)** | https://youtu.be/oHoDFjtbKcY |
 | **Proof index (1 page)** | [docs/PROOF.md](docs/PROOF.md) |
 | **Gap corrections** | [docs/GAP-CORRECTIONS.md](docs/GAP-CORRECTIONS.md) |
-| **Pool (v9, current)** | `0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2` |
+| **Security review** | [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) (not a formal audit) |
+| **Demand validation** | [docs/DEMAND-VALIDATION.md](docs/DEMAND-VALIDATION.md) |
+| **Pool (v10, current)** | `0xa34be7e7b6f5c52346887f2fa5cbb9f996f23849` |
+| **Resolver** | Safe 2-of-3 `0x2ad5694482031ed4f291045a058cece439f1e69c` |
 | **CI** | [![CI](https://github.com/RaphaelC4/zaku/actions/workflows/test.yml/badge.svg)](https://github.com/RaphaelC4/zaku/actions/workflows/test.yml) |
 
 ## TL;DR
@@ -37,11 +40,11 @@ never verified by the contract.
 | 1 | **Negotiation itself is sealed** | Not just the payment amount — side, price, size |
 | 2 | **Consent-gated reveal** | Fill opens only when both makers agree |
 | 3 | **Strangers refused, live** | Public decrypt attempt fails on-chain |
-| 4 | **Escrow with exits** | Release, timeout refund, dispute, arbiter ruling — all run live on v9 |
+| 4 | **Escrow with exits** | Release, timeout refund, dispute, arbiter ruling — all run live on v10, Safe-ruled |
 | 5 | **Targeted RFQ** | Name one counterparty; nobody else can pair |
 | 6 | **Agent relay, no invention** | Signed mandate relays terms, cannot change them |
 | 7 | **Layman UX** | Amina/Bola story, few words, mobile-first |
-| 8 | **Honest limits** | Testnet, single arbiter, demand unmeasured — stated, not hidden |
+| 8 | **Honest limits** | Testnet, Safe owners not yet independent, demand unmeasured — stated, not hidden |
 
 ## Screenshots (live demo, 2026-12-30, no wallet connected)
 
@@ -64,9 +67,9 @@ The contract must refuse. Strongest point: proof, not promises.
 
 ![Stranger test](docs/screenshots/stranger-desktop.svg)
 
-**4 · Trade room — the real desk, v9 pool.**
+**4 · Trade room — the real desk, production pool.**
 Seal offer → match privately → escrow. Status strip shows the
-live v9 pool on BSC 97. Strongest point: working product,
+live production pool on BSC 97 (screenshot: v9 status strip; v10 Safe resolver now live). Strongest point: working product,
 not a mockup. (Resolver/window/bond read from chain;
 values verified in [docs/PROOF.md](docs/PROOF.md).)
 
@@ -241,7 +244,17 @@ forge script script/Deploy.s.sol --rpc-url bnb_smart_chain_testnet --broadcast
 | `token_` | `ZAKU_TOKEN` | Zama `cUSDCMock` (BSC testnet) |
 | `settleWindow_` | `ZAKU_SETTLE_WINDOW` | `60` s demo value (production 48–72h) |
 
-### Current deployment — v9 (2026-12-30)
+### Current deployment — v10 (2026-12-30)
+
+| | |
+|---|---|
+| `ZakuPool` v10 | `0xa34be7e7b6f5c52346887f2fa5cbb9f996f23849` |
+| Arbiter / resolver | **Safe 2-of-3** `0x2ad5694482031ed4f291045a058cece439f1e69c` |
+| Deploy tx | `0x849db3e3219e1949c2af3102ef47382b4bb3676036a0f88d573182dabf382338` |
+| Live proof | Happy release, batchCross (2 matches / 1 tx), dispute freeze, single-signer denial, Safe 2-of-3 release + refund — txs in [docs/PROOF.md](docs/PROOF.md) |
+| Honest limit | Safe owners are generated testnet keys held by one operator today; mainnet requires three independent holders |
+
+### Previous deployment — v9 (2026-12-30, superseded)
 
 | Item | Value |
 |---|---|

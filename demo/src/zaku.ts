@@ -13,8 +13,17 @@ import { RPC_URLS, type Session } from "./chain";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-// BSC testnet pool (v9, same contract code as v8, fresh arbiter). Env overrides for mainnet/future deployments.
-export const ZAKU_ADDRESS = ((import.meta.env.VITE_ZAKU_ADDRESS as string | undefined)?.trim() || "0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2") as `0x${string}`;
+// BSC testnet production pool v10: same contract code, arbiter is a
+// Safe 2-of-3 multisig (no single-EOA resolver). Env may override for
+// future deployments, but stale v8/v9 env values are superseded and ignored.
+const SUPERSEDED_POOLS = new Set([
+  "0x0e299430799aAD8B39595B20040aD7841b99310a",
+  "0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2",
+].map((a) => a.toLowerCase()));
+const envPool = (import.meta.env.VITE_ZAKU_ADDRESS as string | undefined)?.trim();
+export const ZAKU_ADDRESS = (envPool && !SUPERSEDED_POOLS.has(envPool.toLowerCase())
+  ? envPool
+  : "0xa34be7e7b6f5c52346887f2fa5cbb9f996f23849") as `0x${string}`;
 
 export const isDeployed = ZAKU_ADDRESS.toLowerCase() !== ZERO_ADDRESS;
 
@@ -421,18 +430,18 @@ export interface PoolConfig {
 }
 
 /**
- * Immutable constructor params of the known v9 deployment, verified
+ * Immutable constructor params of the known v10 deployment, verified
  * on-chain (ARBITER / SETTLE_WINDOW / LOCK_BOND reads). The status strip
  * seeds from these so it never sits on "—" when a visitor's network
  * cannot reach any public RPC; readPoolConfigAnon still verifies against
  * the chain in the background and overwrites if it ever disagrees.
- * Only applies when the configured pool IS the v9 deployment — an env
+ * Only applies when the configured pool IS the v10 deployment — an env
  * override to another pool gets no seed and must read from chain.
  */
 export const KNOWN_POOL_CONFIG: PoolConfig | null =
-  ZAKU_ADDRESS.toLowerCase() === "0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2"
+  ZAKU_ADDRESS.toLowerCase() === "0xa34be7e7b6f5c52346887f2fa5cbb9f996f23849"
     ? {
-        arbiter: "0x9FC8dAFF60ca09BEe8d4aEeA8F3fc84c9E8c3167",
+        arbiter: "0x2ad5694482031ed4f291045a058cece439f1e69c", // Safe 2-of-3
         settleWindow: 60n,
         lockBond: 500000000000000n,
       }
