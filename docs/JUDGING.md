@@ -81,7 +81,15 @@ Key tests: `test_thirdPartyCannotDecryptFill`,
   reveal cancel/expiry guards are covered locally in `ZakuEscrow.t.sol` /
   `ZakuPool.t.sol`, and v8's targeted RFQ in `ZakuTargeted.t.sol` /
   `ZakuMandate.t.sol`.
-- Deploy **live on chain 97**: `ZakuPool` = `0x0e299430799aAD8B39595B20040aD7841b99310a`
+- Deploy **live on chain 97**: `ZakuPool` = `0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2`
+  (v9, 2026-12-30: same contract code as v8, fresh arbiter
+  `0x9FC8dAFF60ca09BEe8d4aEeA8F3fc84c9E8c3167` because the v8 arbiter key was not
+  available to the operator; deploy tx
+  `0xf30b7228af6162aceb5b74e6ed3471cf9ccb13e0fa4cb5b7b8099caf30ad0cdc`, block 151407727. Full live E2E on
+  v9 incl. both dispute rulings — release
+  `0x6a8982595d25d2db37358902034fbc15557d9acc4b5cba72807ea3ae635de5ab`,
+  refund `0xbc440c11651c44a332870928ef69b83e32ca567a8fea63c1610afa600963150b`).
+  Previous v8 pool:
   (v8 review fixes, fresh pool after the harness-key rotation; tx
   `0xad92565b1cef7dd182b3dc59853baa0e6187011476b6d03f4b555c4c57b40f25`,
   block 150960024, gas 3,519,232 at 0.1 gwei; arbiter = deployer
@@ -452,7 +460,7 @@ implemented and deployed in v8:
 
 | Item | Status |
 |---|---|
-| BSC testnet deployment | [DONE] `0x0e299430799aAD8B39595B20040aD7841b99310a` on chain 97 (v8 fresh pool after the harness-key rotation; arbiter `0x15Ab…F709`; supersedes the first v8 deploy `0xA12C…`, v7 `0x7516…`, v6 `0x1a28…`, v5 `0x47C5…`) |
+| BSC testnet deployment | [DONE] `0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2` on chain 97 (v9, same code as v8, fresh arbiter `0x9FC8…3167` after the v8 arbiter key became unavailable; supersedes v8 `0x0e299430799aAD8B39595B20040aD7841b99310a`; supersedes the first v8 deploy `0xA12C…`, v7 `0x7516…`, v6 `0x1a28…`, v5 `0x47C5…`) |
 | Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v8 address (bundle `index-3WeNP4ee.js`), full 2-wallet E2E on the fresh pool incl. targeted + open quotes, atomic escrow lock → receipt-gated confirm → release; fixed-denomination shield + CHECK RECEIPT; harness lives only in `demo/e2e-local/` on localhost, `/harness/*` 404 in prod |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |

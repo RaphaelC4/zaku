@@ -48,7 +48,14 @@ batch [0x455f…d93](https://testnet.bscscan.com/tx/0x455fe25151f10517823c5c3a74
 agent relay [0x078d…944](https://testnet.bscscan.com/tx/0x078de12b1e921358e81b8ca960dac7d60055ef63aa20606237747065678ea944),
 refund [0xa3c2…0a7](https://testnet.bscscan.com/tx/0xa3c2a55eb98855296d6a9da0f0b8dcb27070d37821294dd330137d0d420730a7).
 Observer public decrypt refused; wrong-counterparty match reverted.
-Dispute/arbiter not run live. Mainnet-ready in design, waiting on Zama
+Dispute/arbiter run live on the v9 pool (30 Dec 2026): dispute freeze
+[0xf2a7…696](https://testnet.bscscan.com/tx/0xf2a76021e8fc85da013a27df40ebf3683b8373ea99aeefc402a802c7c68ca696),
+arbiter release ruling
+[0x6a89…5ab](https://testnet.bscscan.com/tx/0x6a8982595d25d2db37358902034fbc15557d9acc4b5cba72807ea3ae635de5ab),
+arbiter refund ruling
+[0xbc44…50b](https://testnet.bscscan.com/tx/0xbc440c11651c44a332870928ef69b83e32ca567a8fea63c1610afa600963150b);
+stranger dispute/arbitrate and refund-while-disputed reverted.
+Mainnet-ready in design, waiting on Zama
 BSC mainnet (planned Q1 2027); no off-ramp partner signed yet.
 
 ## How it works
@@ -249,6 +256,19 @@ The constructor takes three arguments, all optional env overrides
 The **60s window is a demo value** so the refund path is watchable live;
 a production deployment would use 48–72h. `ZamaBscConfig` still resolves
 the FHEVM stack from `block.chainid` in the base constructor.
+
+**Deployed 2026-12-30 (v9 — same contract code as v8, fresh arbiter):**
+`ZakuPool` = `0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2` (BSC testnet, chain 97; deploy tx
+`0xf30b7228af6162aceb5b74e6ed3471cf9ccb13e0fa4cb5b7b8099caf30ad0cdc`, block 151407727, gas 3,519,232 at
+0.1 gwei; arbiter `0x9FC8dAFF60ca09BEe8d4aEeA8F3fc84c9E8c3167`). The v8 arbiter key was
+not available to the operator, so the pool was redeployed unchanged with a
+fresh arbiter rather than leaving dispute resolution unreachable; runtime
+bytecode differs from v8 only in the immutable arbiter/domain-separator
+slots. Full live E2E on v9 (30 Dec 2026): happy-path seal → match →
+reveal (fill 1.00 @ ₦1,600) → lock → receipt check → both confirm →
+release, observer public decrypt refused, and both dispute rulings
+(release and refund) with bonds returned. Supersedes the v8 pool below,
+which stays on-chain.
 
 **Deployed 2026-12-27 (v8, second review fixes — targeted RFQ, receipt-gated
 confirm, 1,000 USDC limit on the form):**
