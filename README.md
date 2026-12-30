@@ -2,7 +2,7 @@
 
 **Zaku — built on Zama Protocol** · BNB Smart Chain **testnet** (chainId 97) · Zama track, BNB Privacy Hackathon
 
-**Live demo:** https://zaku-bnb.vercel.app · **Pitch video (2:25):** https://youtu.be/OXxEGwESmAQ
+**Live demo:** https://zaku-bnb.vercel.app · **Pitch video (1:20):** https://youtu.be/oHoDFjtbKcY
 
 [![CI](https://github.com/RaphaelC4/zaku/actions/workflows/test.yml/badge.svg)](https://github.com/RaphaelC4/zaku/actions/workflows/test.yml)
 
