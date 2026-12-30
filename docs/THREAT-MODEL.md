@@ -332,7 +332,7 @@ v7 makes every match's escrow independent (no global serial slot) and
 stops a cancelled or expired quote from holding reveal consent open. v8
 makes the demo's payoff gate real: CONFIRM NGN PAID stays disabled until
 CHECK RECEIPT shows the receipt covers the fill, and the quote form states
-the 1,000 USDC demo shield limit up front. The settlement path still never
+the 100,000 USDC demo shield denomination up front. The settlement path still never
 becomes a plaintext.
 
 ### 6.1 The confidential path (proven on the live stack)
@@ -369,15 +369,15 @@ becomes a plaintext.
   `0xa20827…f7ca50`; the earlier run on the superseded first v8 pool was
   `0xb21f60…fe98f5` / `0x0fb09a…0c5256`).
 - **Fixed-denomination demo shield (v7).** The demo's shield step
-  mints/approves/wraps a fixed **1,000 USDC** constant (`SETTLE_SHIELD`
+  mints/approves/wraps a fixed **100,000 USDC** constant (`SETTLE_SHIELD`
   in `demo/src/zaku.ts`) — the same plaintext amount for every trade, never
   the fill size — so the shield transactions cannot leak the trade size.
   The pool still pulls only the encrypted fill from that balance inside
-  `lockSettlement`. Honest limit of the demo: a fill above 1,000 USDC (or
+  `lockSettlement`. Honest limit of the demo: a fill above 100,000 USDC (or
   any shortfall) pulls a zero receipt, and CHECK RECEIPT surfaces the
   shortfall so the buyer disputes instead of paying. **v8:** the quote
-  form shows the 1,000 USDC demo shield limit as static hint text and
-  turns a red warning on the moment the typed size exceeds 1,000 (the
+  form shows the 100,000 USDC demo shield denomination as static hint text and
+  turns a red warning on the moment the typed size exceeds 100,000 (the
   tape and lock handler also warn if a fill is above the shield), so the
   limit is visible before a quote is sealed instead of only after lock.
 - Gotcha recorded for implementers: `confidentialTransfer` /
@@ -510,8 +510,8 @@ Why that is still safe, precisely:
   pool-wide lock slot to grief. `lockSettlement` still requires both
   makers to have opened the match, and a match with any existing escrow
   record (`Released` / `Refunded` / `Voided` included) never reopens.
-- **Demo fixed shield limit** — the demo shields 1,000 USDC regardless of
-  trade size (so the shield cannot leak size), so a fill above 1,000 USDC
+- **Demo fixed shield limit** — the demo shields 100,000 USDC regardless of
+  trade size (so the shield cannot leak size), so a fill above 100,000 USDC
   pulls a zero receipt; since v8 the quote form states this limit and warns
   above it, and the buyer's CHECK RECEIPT (required before CONFIRM NGN
   PAID unlocks) surfaces the shortfall before naira changes hands. A
