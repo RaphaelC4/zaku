@@ -38,6 +38,7 @@ import {
   readEscrow,
   readPoolConfig,
   readPoolConfigAnon,
+  KNOWN_POOL_CONFIG,
   lockEscrow,
   releaseEscrow,
   refundEscrow,
@@ -167,8 +168,12 @@ const settleConf = new Map<number, [boolean, boolean]>();
 // v5 escrow row per match — read from chain every refresh, never stored
 // locally: the escrow state IS the on-chain state (state 0 = never locked)
 const escrows = new Map<number, EscrowRow>();
-// deployment params (arbiter, window, bond) read once on connect
-let poolConfig: PoolConfig | null = null;
+// deployment params (arbiter, window, bond): seeded from the known v9
+// deployment's immutable params so the strip is populated on first paint
+// even if every public RPC is unreachable from the visitor's network;
+// verified against chain in init() and overwritten if it disagrees
+let poolConfig: PoolConfig | null = KNOWN_POOL_CONFIG;
+let poolConfigVerified = false;
 // per-wallet match cooldown — mirrors ZakuPool.MATCH_COOLDOWN (15s between
 // match attempts from one address). Disables the match buttons with a live
 // countdown instead of letting the judge hit MatchRateLimited.
@@ -1362,9 +1367,10 @@ async function refreshPass(): Promise<void> {
       }
     }
     let nextPoolConfig = poolConfig;
-    if (!nextPoolConfig) {
+    if (!poolConfigVerified) {
       try {
         nextPoolConfig = await readPoolConfig(s);
+        poolConfigVerified = true;
       } catch {
         // a v4 build behind this env var has no escrow getters — the tape
         // simply shows no escrow and the lock button stays away
@@ -1442,15 +1448,17 @@ function init(): void {
   // deployment params are not session state — read them straight from the
   // chain so the strip is honest even before a wallet connects
   const loadPoolConfig = (): void => {
-    if (poolConfig) return;
+    if (poolConfigVerified) return;
     readPoolConfigAnon()
       .then((c) => {
         poolConfig = c;
+        poolConfigVerified = true;
         renderStatus();
       })
-      .catch(() => {
-        // RPC unreachable right now — keep retrying instead of leaving
-        // the strip on placeholders until a wallet connects
+      .catch((e) => {
+        // RPC unreachable right now — the strip keeps the seeded known
+        // deployment params; keep retrying verification in background
+        console.warn("pool config RPC read failed, retrying", e);
         window.setTimeout(loadPoolConfig, 6000);
       });
   };

@@ -420,6 +420,24 @@ export interface PoolConfig {
   lockBond: bigint;
 }
 
+/**
+ * Immutable constructor params of the known v9 deployment, verified
+ * on-chain (ARBITER / SETTLE_WINDOW / LOCK_BOND reads). The status strip
+ * seeds from these so it never sits on "—" when a visitor's network
+ * cannot reach any public RPC; readPoolConfigAnon still verifies against
+ * the chain in the background and overwrites if it ever disagrees.
+ * Only applies when the configured pool IS the v9 deployment — an env
+ * override to another pool gets no seed and must read from chain.
+ */
+export const KNOWN_POOL_CONFIG: PoolConfig | null =
+  ZAKU_ADDRESS.toLowerCase() === "0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2"
+    ? {
+        arbiter: "0x9FC8dAFF60ca09BEe8d4aEeA8F3fc84c9E8c3167",
+        settleWindow: 60n,
+        lockBond: 500000000000000n,
+      }
+    : null;
+
 // --- operations -------------------------------------------------------------
 
 /**
