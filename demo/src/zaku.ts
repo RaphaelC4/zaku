@@ -13,8 +13,8 @@ import { RPC_URL, type Session } from "./chain";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-// BSC testnet pool (v8). Env overrides for mainnet/future deployments.
-export const ZAKU_ADDRESS = (import.meta.env.VITE_ZAKU_ADDRESS as string | undefined ?? "0x0e299430799aAD8B39595B20040aD7841b99310a") as `0x${string}`;
+// BSC testnet pool (v9, same contract code as v8, fresh arbiter). Env overrides for mainnet/future deployments.
+export const ZAKU_ADDRESS = (import.meta.env.VITE_ZAKU_ADDRESS as string | undefined ?? "0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2") as `0x${string}`;
 
 export const isDeployed = ZAKU_ADDRESS.toLowerCase() !== ZERO_ADDRESS;
 
