@@ -816,13 +816,13 @@ export async function waitOk(session: Session, hash: `0x${string}`): Promise<voi
 }
 
 /**
- * Fixed demo shield denomination: 1,000 USDC (6 decimals). The shield
+ * Fixed demo shield denomination: 100,000 USDC (6 decimals). The shield
  * step mints/approves/wraps THIS CONSTANT regardless of the trade, so
  * the plaintext token amounts on-chain never reveal the fill size (the
  * earlier demo passed fillSize here — a size leak). The pool pulls only
  * the encrypted fill from the resulting balance.
  */
-export const SETTLE_SHIELD = 1_000_000_000n;
+export const SETTLE_SHIELD = 100_000_000_000n;
 
 /**
  * Settlement shield (seller-side, v6 lock step 0 — three txs):

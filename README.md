@@ -8,6 +8,7 @@
 | **Live demo** | https://zaku-bnb.vercel.app |
 | **Pitch video (1:20)** | https://youtu.be/oHoDFjtbKcY |
 | **Proof index (1 page)** | [docs/PROOF.md](docs/PROOF.md) |
+| **Gap corrections** | [docs/GAP-CORRECTIONS.md](docs/GAP-CORRECTIONS.md) |
 | **Pool (v9, current)** | `0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2` |
 | **CI** | [![CI](https://github.com/RaphaelC4/zaku/actions/workflows/test.yml/badge.svg)](https://github.com/RaphaelC4/zaku/actions/workflows/test.yml) |
 
@@ -144,7 +145,7 @@ maker B ─ encrypt(side, price, size) ─▶ submitQuote(…, counterparty) ─
 Settlement notes, plainly:
 
 - Each match has its own escrow. One dispute cannot block another.
-- Demo shield wraps a fixed **1,000 USDC** constant, never the fill.
+- Demo shield wraps a fixed **100,000 USDC** constant, never the fill.
   The form warns in red above that limit.
 - **CHECK RECEIPT** decrypts what actually moved vs the fill.
   **CONFIRM NGN PAID stays disabled** until the receipt covers it.

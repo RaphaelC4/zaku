@@ -281,7 +281,7 @@ function targetLabel(q: QuoteRow): string {
 }
 
 /**
- * v8 honesty hint: the demo shield mints/wraps a fixed 1,000 USDC, so a
+ * v8 honesty hint: the demo shield mints/wraps a fixed 100,000 USDC, so a
  * fill above that cannot be pulled in full — the lock receipt comes up
  * short. Flag it on the form instead of letting it fail silently later.
  */
@@ -628,7 +628,7 @@ function renderTape(): void {
             actions.push(`<button class="btn btn-ghost" data-lock="${m.id}">Lock in escrow</button>`);
             if (rev.fillSize > SETTLE_SHIELD) {
               actions.push(
-                `<span class="tape-void">fill ${fmtSize(rev.fillSize)} USDT is above the ${fmtSize(SETTLE_SHIELD)} USDC demo shield — the lock can only pull 1,000, so the receipt will be short</span>`,
+                `<span class="tape-void">fill ${fmtSize(rev.fillSize)} USDT is above the ${fmtSize(SETTLE_SHIELD)} USDC demo shield — the lock can only pull the shield denomination, so the receipt will be short</span>`,
               );
             }
           } else if (party) {
@@ -1144,7 +1144,7 @@ async function onLock(id: number): Promise<void> {
   try {
     if (rev.fillSize > SETTLE_SHIELD) {
       log(
-        `warning: fill ${fmtSize(rev.fillSize)} USDT is above the ${fmtSize(SETTLE_SHIELD)} USDC demo shield — the lock can only pull 1,000, so the receipt will be short; the buyer should dispute instead of paying`,
+        `warning: fill ${fmtSize(rev.fillSize)} USDT is above the ${fmtSize(SETTLE_SHIELD)} USDC demo shield — the lock can only pull the shield denomination, so the receipt will be short; the buyer should dispute instead of paying`,
         "err",
       );
     }
