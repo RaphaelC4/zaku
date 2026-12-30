@@ -9,7 +9,7 @@
 import { createPublicClient, http, type PublicClient } from "viem";
 import { bscTestnet as viemBscTestnet } from "viem/chains";
 
-import { RPC_URL, type Session } from "./chain";
+import { RPC_URLS, type Session } from "./chain";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -900,16 +900,27 @@ export async function readPoolConfig(src: { publicClient: PublicClient }): Promi
   };
 }
 
-let anonClient: PublicClient | null = null;
-
 /**
  * The same read without a wallet, so the status strip is honest on first
  * paint: a visitor who has not connected still sees the deployment's
- * arbiter, window and bond rather than placeholders.
+ * arbiter, window and bond rather than placeholders. Tries each RPC in
+ * turn — a single unreachable endpoint used to leave the strip on "—"
+ * for the whole session.
  */
 export async function readPoolConfigAnon(): Promise<PoolConfig> {
-  anonClient ??= createPublicClient({ chain: viemBscTestnet, transport: http(RPC_URL) });
-  return readPoolConfig({ publicClient: anonClient });
+  let lastError: unknown = null;
+  for (const url of RPC_URLS) {
+    try {
+      const publicClient = createPublicClient({
+        chain: viemBscTestnet,
+        transport: http(url, { timeout: 8_000, retryCount: 1 }),
+      });
+      return await readPoolConfig({ publicClient });
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError ?? new Error("no RPC reachable");
 }
 
 /**

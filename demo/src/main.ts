@@ -1441,14 +1441,20 @@ function init(): void {
   renderStatus();
   // deployment params are not session state — read them straight from the
   // chain so the strip is honest even before a wallet connects
-  readPoolConfigAnon()
-    .then((c) => {
-      poolConfig = c;
-      renderStatus();
-    })
-    .catch(() => {
-      /* no RPC yet — the strip keeps its placeholders until connect */
-    });
+  const loadPoolConfig = (): void => {
+    if (poolConfig) return;
+    readPoolConfigAnon()
+      .then((c) => {
+        poolConfig = c;
+        renderStatus();
+      })
+      .catch(() => {
+        // RPC unreachable right now — keep retrying instead of leaving
+        // the strip on placeholders until a wallet connects
+        window.setTimeout(loadPoolConfig, 6000);
+      });
+  };
+  loadPoolConfig();
   window.setInterval(() => void refresh({ background: true }), 6000);
   // live countdown for the per-wallet match cooldown (1s tick — the 6s
   // refresh alone makes the "wait Ns" text jump too slowly)
