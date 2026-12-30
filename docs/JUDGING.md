@@ -332,10 +332,10 @@ nothing hidden, each with status and path).
   properties x 64 runs (fill = min, batch
   remaining conservation, saturating consumption — no underflow at the
   clamp boundary); deploy script; pinned toolchain (`foundry.toml`).
-- **Path to production:** `ZamaBscConfig` already covers chainId 56 —
-  BSC *mainnet* FHEVM stack exists (`bnb_smart_chain`), so the same code
-  deploys there with a config/chain switch and no contract changes.
-  No mainnet deployment is attempted (hackathon rule).
+- **Path to production:** Zama Protocol is live on BSC testnet; BSC
+  mainnet is planned Q1 2027, after this hackathon's deadline. The same
+  code deploys there with a config/chain switch, multisig arbiter and
+  audit. No mainnet deployment is claimed or attempted.
 - Known gaps stated openly: demo settlement wiring is done; the
   agent-mandate **UI** shipped (step 5 in the demo: maker signs an
   EIP-712 mandate, agent wallet relays via `submitQuoteFor`); no
@@ -347,7 +347,8 @@ Real deploy receipts (BSC testnet, chain 97):
 
 | Version | Deploy gas | What shipped |
 |---|---|---|
-| v8 (current) | 3,519,232 | targeted RFQ (named counterparty on quote + mandate, `CounterpartyNotAllowed`), `quoteCounterparty`; demo receipt-gated CONFIRM NGN PAID, 1,000 USDC shield limit on quote form, both-sides-public settlement wording, queued post-tx refresh. Same bytecode re-deployed as the fresh pool `0x0e29…` after the harness-key rotation (first v8 deploy `0xA12C…` superseded) |
+| v9 (current) | 3,519,232 | same code as v8, fresh arbiter `0x9FC8…3167` after v8 arbiter key became unavailable; dispute release+refund proven live |
+| v8 | 3,519,232 | targeted RFQ (named counterparty on quote + mandate, `CounterpartyNotAllowed`), `quoteCounterparty`; demo receipt-gated CONFIRM NGN PAID, 1,000 USDC shield limit on quote form, both-sides-public settlement wording, queued post-tx refresh. Same bytecode re-deployed as the fresh pool `0x0e29…` after the harness-key rotation (first v8 deploy `0xA12C…` superseded) |
 | v7 | 3,295,980 | review fixes: reveal cancel/expiry guard, parallel per-match escrows (global slot removed); demo fixed-denomination shield + buyer receipt check |
 | v6 | 3,284,717 | audit remediation: atomic pull-lock + per-match receipt, `MAX_PRICE` clamp, cross-match fill cap |
 | v5 | 3,186,176 | settlement escrow + arbiter |
@@ -438,7 +439,7 @@ code items are fixed and deployed in v7:
 | Buyer's receipt safety check missing from demo | **true** — docs described it; UI never decrypted the receipt | Each locked match shows **CHECK RECEIPT** to makers; decrypts the per-match receipt and displays `receipt ✓ X USDT in escrow`, or a short-receipt warning: do not pay naira, dispute |
 | Fraud figures don't prove visible quotes cause harm | **true** — the reports document P2P fraud generally | README now states the figures document the harm generally; the causal link to visible quotes is the founder's first-hand experience and design rationale, not a measured result |
 | README says "dark pool" and old settle flow | **true** | Lead and body now say private RFQ; settle flow rewritten to v6/v7 mechanics (fixed shield → operator → pull → receipt check → release/refund/dispute) and v8 additions (targeted quotes, receipt-gated confirm, 1,000 limit on the form) |
-| Video shows v4 | **true, disclosed** — video is FINAL and never re-rendered | Remains disclosed in README, demo colophon and this doc; live demo runs v8 |
+| Video shows v4 | **true then** — superseded | Final 1:20 video https://youtu.be/oHoDFjtbKcY shows the current build; live demo runs v9 |
 
 ### Second review (2026-12-27) → v8
 
@@ -461,9 +462,9 @@ implemented and deployed in v8:
 | Item | Status |
 |---|---|
 | BSC testnet deployment | [DONE] `0xe73e7a5e3cf3fedf55cb52454889b63bcfe43bd2` on chain 97 (v9, same code as v8, fresh arbiter `0x9FC8…3167` after the v8 arbiter key became unavailable; supersedes v8 `0x0e299430799aAD8B39595B20040aD7841b99310a`; supersedes the first v8 deploy `0xA12C…`, v7 `0x7516…`, v6 `0x1a28…`, v5 `0x47C5…`) |
-| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v8 address (bundle `index-3WeNP4ee.js`), full 2-wallet E2E on the fresh pool incl. targeted + open quotes, atomic escrow lock → receipt-gated confirm → release; fixed-denomination shield + CHECK RECEIPT; harness lives only in `demo/e2e-local/` on localhost, `/harness/*` 404 in prod |
+| Live web demo | [DONE] https://zaku-bnb.vercel.app — pointed at deployed v9 pool, full 2-wallet E2E incl. both dispute rulings incl. targeted + open quotes, atomic escrow lock → receipt-gated confirm → release; fixed-denomination shield + CHECK RECEIPT; harness lives only in `demo/e2e-local/` on localhost, `/harness/*` 404 in prod |
 | Smart contract + frontend code | [DONE] |
 | Project documentation | [DONE] README + THREAT-MODEL + JUDGING |
-| 3-min video pitch | [DONE] 2:25, burned-in subtitles — https://youtu.be/OXxEGwESmAQ (uploaded 2026-12-18) |
+| Pitch video | [DONE] 1:20 final demo — https://youtu.be/oHoDFjtbKcY |
 | X thread / article | [NEXT] Phase 4 — last content item |
 | 4 HackQuest links (repo, app, X, video) | [3/4] repo ✅ app ✅ video ✅ · X post pending |

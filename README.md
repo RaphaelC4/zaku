@@ -39,6 +39,9 @@ ready to travel. Testnet only, no real funds.
    SELL 6 @1590, match, both open (fill 6 @ ₦1,600), B locks escrow,
    both check the receipt, both confirm, release.
 4. **Proof** — plain-language claims beside the tech terms, honest limits.
+5. **Repo proof index** — [docs/PROOF.md](docs/PROOF.md): deployed
+   addresses, live txs, adversarial-test map, decrypt/metadata table,
+   escrow exits, gas, security review, Nigerian use case — one page.
 
 Live proof (BSC testnet, 29 Dec 2026): match
 [0x4f93…78a](https://testnet.bscscan.com/tx/0x4f93be30e9bd182bbd95dfe3c6930c014c3c0b1d158c4304cead92081e87778a),
@@ -188,6 +191,7 @@ maker signs the mandate in-wallet, the agent wallet relays it via
 | `script/Deploy.s.sol` | deploy script (reads `ZAKU_PK` from `.env`, optional `ZAKU_ARBITER` / `ZAKU_TOKEN` / `ZAKU_SETTLE_WINDOW`) |
 | `demo/` | Vite + TypeScript web demo (browser-side encryption, wallet reveal, escrow tape, observer view) |
 | `docs/THREAT-MODEL.md` | confidentiality design, decrypt matrix, **MEV & front-running section** |
+| `docs/PROOF.md` | one-page proof index: addresses, txs, adversarial tests, gas, limits |
 | `docs/JUDGING.md` | hackathon rubric → evidence map |
 | `PLAN.md` | build plan and session log |
 

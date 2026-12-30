@@ -111,7 +111,7 @@ Proof, not slides:
 
 • 92/92 tests: 85 local, 7 fork
 • 2-wallet E2E, chain 97: seal → match → reveal → lock → release
-• v6 fixed 5 audit exploits; v7: parallel escrows; v8: named-counterparty quotes + receipt-gated confirm
+• v6 fixed 5 audit exploits; v7: parallel escrows; v8: named-counterparty quotes + receipt-gated confirm; v9: dispute release+refund proven live
 
 Live: sealed quotes, matching, escrow. RFQ desk: roadmap.
 
@@ -120,7 +120,7 @@ Live: sealed quotes, matching, escrow. RFQ desk: roadmap.
 Zaku — built on Zama Protocol.
 
 Live demo: https://zaku-bnb.vercel.app
-Pitch video (2:25): https://youtu.be/OXxEGwESmAQ
+Pitch video (1:20): https://youtu.be/oHoDFjtbKcY
 Repo: https://github.com/RaphaelC4/zaku
 
 Private RFQ for P2P desks. Sealed quotes in. One number out.
