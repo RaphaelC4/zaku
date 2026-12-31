@@ -55,7 +55,6 @@ import {
   ESCROW_LABEL,
 } from "./zaku";
 
-const BUILD_ACCOUNT = "0x444aD85b5388fb5DF7fa0518d83b579fc7f162d9";
 const ZERO_HANDLE = `0x${"0".repeat(64)}` as `0x${string}`;
 
 // --- dom --------------------------------------------------------------------
@@ -70,7 +69,6 @@ const connectBtn = $<HTMLButtonElement>("#connectBtn");
 const accountBadge = $("#accountBadge");
 const balanceBadge = $("#balanceBadge");
 const deployBanner = $<HTMLElement>("#deployBanner");
-const deployAddr = $("#deployAddr");
 
 const sideBuy = $<HTMLButtonElement>("#sideBuy");
 const sideSell = $<HTMLButtonElement>("#sideSell");
@@ -1419,7 +1417,6 @@ function refresh(opts: { background?: boolean } = {}): Promise<void> {
 function init(): void {
   if (!isDeployed) {
     deployBanner.hidden = false;
-    deployAddr.textContent = BUILD_ACCOUNT;
   }
 
   sideBuy.addEventListener("click", () => setSide("BUY"));
