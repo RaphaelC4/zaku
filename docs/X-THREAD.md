@@ -111,9 +111,9 @@ Proof, not slides:
 
 • 92/92 tests: 85 local, 7 fork
 • 2-wallet E2E, chain 97: seal → match → reveal → lock → release
-• v6 fixed 5 audit exploits; v7: parallel escrows; v8: named-counterparty quotes + receipt-gated confirm; v9: dispute release+refund proven live
+• v10: Safe 2-of-3 dispute release+refund proven live; batchCross: 2 matches, 1 tx
 
-Live: sealed quotes, matching, escrow. RFQ desk: roadmap.
+Live: sealed quotes, matching, escrow.
 
 ### 11/11
 
